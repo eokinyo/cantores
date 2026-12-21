@@ -1,0 +1,147 @@
+:root {
+  --bg: #FAF6EE; --card: #FFFDF9; --line: #E6DDD0; --ink: #1F1B16; --ink2: #645B50;
+  --burgundy: #6B2737; --gold: #B5893A; --lhgold: #8C6A2B; --sage: #2E6F4E; --amber: #C9772B;
+  --serif: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans); overflow-x: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+h1, h2, .hymn-title, .lt, .brand { font-family: var(--serif); font-weight: 600; }
+h1 { font-size: clamp(1.4rem, 4vw, 2rem); line-height: 1.2; margin: .2rem 0 .5rem; }
+h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 16px 16px 48px; }
+.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px max(16px, calc((100% - 1120px) / 2 + 16px)); background: rgba(250, 246, 238, .94); border-bottom: 1px solid var(--line); backdrop-filter: blur(6px); }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--burgundy); text-decoration: none; font-size: 1.25rem; }
+.brand img { border-radius: 7px; }
+.tabs { display: flex; gap: 4px; background: #F1EADF; padding: 4px; border-radius: 999px; }
+.tab { border: 0; background: none; padding: 6px 14px; border-radius: 999px; color: var(--ink2); font-size: .95rem; }
+.tab[aria-current="page"] { background: var(--card); color: var(--burgundy); box-shadow: 0 1px 3px rgba(60, 40, 20, .12); font-weight: 600; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin: 0 0 14px; box-shadow: 0 1px 2px rgba(60, 40, 20, .04); }
+.eyebrow { display: block; text-transform: uppercase; letter-spacing: .08em; font-size: .74rem; color: var(--gold); font-weight: 600; margin: 0; }
+.lead { color: var(--ink2); margin: 0 0 .6rem; }
+.anchor { margin: 0 0 1rem; color: var(--ink2); }
+.hymn-name { color: var(--burgundy); font-family: var(--serif); font-style: italic; }
+.hero { border-top: 4px solid var(--burgundy); }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 10px 16px; min-height: 42px; }
+.btn.primary { background: var(--burgundy); border-color: var(--burgundy); color: #fff; font-weight: 600; }
+.btn.danger { color: #8A2A1F; border-color: #E2B9B0; }
+.btn.ghost { border: 0; background: none; font-size: 1.3rem; padding: 4px 10px; }
+.btn.small { padding: 6px 12px; min-height: 36px; font-size: .9rem; }
+.btn[aria-pressed="true"] { background: #F4E9D6; border-color: var(--gold); color: var(--burgundy); font-weight: 600; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.row.tight { gap: 6px; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.stat { text-align: center; padding: 14px 8px; }
+.stat p { margin: 4px 0 0; color: var(--ink2); font-size: .9rem; }
+.stat .big { font: 600 2rem/1.1 var(--serif); color: var(--burgundy); font-variant-numeric: tabular-nums; }
+.stat small { font-size: .75rem; color: var(--ink2); }
+.ring { --p: 0; width: 72px; height: 72px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--gold) calc(var(--p) * 1%), #EFE6D7 0); }
+.ring span { width: 56px; height: 56px; border-radius: 50%; background: var(--card); display: grid; place-items: center; font: 600 1.3rem/1 var(--serif); color: var(--burgundy); }
+.ring small { display: block; font: .65rem var(--sans); color: var(--ink2); }
+.tip p { margin: 0; color: var(--ink2); }
+.page-title { margin: 6px 0 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.hymn-card, .lesson { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; margin: 0; gap: 2px; }
+.hymn-card:hover, .lesson:hover { border-color: var(--gold); }
+.hymn-card .hymn-title { font-size: 1.25rem; color: var(--burgundy); }
+.sub { color: var(--ink2); font-size: .9rem; }
+.meta { color: var(--ink2); font-size: .82rem; margin-top: 6px; }
+.faint { opacity: .3; }
+.lesson-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px; }
+.lesson { flex-direction: row; align-items: center; gap: 14px; }
+.lesson .num { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #F4E9D6; color: var(--burgundy); font: 600 1rem var(--serif); }
+.lesson.done .num { background: var(--sage); color: #fff; }
+.lesson .body { display: flex; flex-direction: column; min-width: 0; }
+.lesson .lt { font-size: 1.02rem; }
+.pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .8rem; background: #EFE6D7; color: var(--ink2); white-space: nowrap; }
+.pill.connected { background: #DDEDE3; color: var(--sage); }
+.pill.unsupported, .pill.denied { background: #F6E3D2; color: #8A4A1F; }
+.hint { font-size: .85rem; color: var(--ink2); }
+.toggle { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.toggle input { width: 20px; height: 20px; accent-color: var(--burgundy); }
+.range, .tempo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.range input, .tempo input { accent-color: var(--burgundy); flex: 1; min-width: 100px; }
+output { font-variant-numeric: tabular-nums; min-width: 3ch; color: var(--burgundy); font-weight: 600; }
+
+/* Practice */
+.practice { display: flex; flex-direction: column; gap: 8px; }
+.transport { display: flex; align-items: center; gap: 8px; }
+.ptitle { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ptitle .hymn-title { font-size: 1.2rem; color: var(--burgundy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.seg { display: inline-flex; background: #F1EADF; border-radius: 10px; padding: 3px; }
+.seg-b { border: 0; background: none; padding: 6px 12px; border-radius: 8px; font-size: .9rem; color: var(--ink2); }
+.seg-b[aria-pressed="true"] { background: var(--card); color: var(--burgundy); font-weight: 600; box-shadow: 0 1px 2px rgba(60, 40, 20, .15); }
+.tempo { font-size: .9rem; color: var(--ink2); flex: 1 1 180px; max-width: 280px; }
+.staff-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px 4px; overflow-x: auto; scroll-behavior: smooth; }
+.staff { width: 100%; height: auto; display: block; max-height: 34vh; }
+.staff .line, .staff .ledger { stroke: #8F8476; stroke-width: 1; }
+.staff .bar { stroke: #5A5045; stroke-width: 1.4; }
+.staff .divisio { stroke-dasharray: 3 3; }
+.staff .clef { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; }
+.staff .clef-dot { fill: var(--ink); }
+.staff text { font-family: var(--sans); text-anchor: middle; }
+.staff .time { font: 700 21px var(--serif); fill: var(--ink); }
+.staff .acc { font: 20px "DejaVu Sans", var(--sans); fill: var(--ink); }
+.staff .head, .staff circle.rh, .staff circle.lh, .staff path.rh, .staff path.lh { fill: var(--ink); stroke: var(--ink); }
+.staff .stem { stroke: var(--ink); stroke-width: 1.3; }
+.staff .finger { font-size: 12px; font-weight: 700; }
+.staff .finger.rh { fill: var(--burgundy); }
+.staff .finger.lh { fill: var(--lhgold); }
+.staff .name { font-size: 11px; fill: var(--ink2); }
+.staff .lyric { font: italic 12px var(--serif); fill: var(--ink); }
+.staff .dim { opacity: .3; }
+.staff .cursor { fill: rgba(181, 137, 58, .16); stroke: var(--gold); stroke-width: 1; }
+.staff .active .head, .staff .active .stem, .staff .active circle, .staff .active path { stroke: var(--burgundy); }
+.staff .head.hollow { fill: var(--card); }
+.staff .active .head:not(.hollow) { fill: var(--burgundy); }
+.staff .done .head, .staff .done .stem, .staff .done circle, .staff .done path { stroke: var(--sage); }
+.staff .done .head:not(.hollow) { fill: var(--sage); }
+.staff .loop { fill: none; stroke: var(--gold); stroke-width: 2; }
+.staff .loop-label { font-size: 10px; fill: var(--gold); text-anchor: start; }
+.latin { margin: 0; text-align: center; font-family: var(--serif); color: var(--burgundy); }
+.message { margin: 0; text-align: center; color: var(--ink2); min-height: 1.5em; font-size: .95rem; }
+.kb-wrap { width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+.keyboard { width: 100%; height: auto; display: block; max-height: 26vh; }
+.key rect { stroke: #6E6255; stroke-width: 1; }
+.key.white rect { fill: #FFFEFB; }
+.key.black rect { fill: #221C17; }
+.key.target-rh.white rect { fill: #E9C9CF; }
+.key.target-rh.black rect { fill: var(--burgundy); }
+.key.target-lh.white rect { fill: #EBDDBF; }
+.key.target-lh.black rect { fill: var(--lhgold); }
+.key.pressed-ok rect { fill: #A9D3B9 !important; }
+.key.pressed-bad rect { fill: #F2C48F !important; }
+.key.pressed-on rect { fill: #E8D9B9 !important; }
+.kname { font-size: 11px; fill: var(--ink2); text-anchor: middle; font-family: var(--sans); }
+.badge { fill: var(--burgundy); }
+.target-lh .badge { fill: var(--lhgold); }
+.badge-t { font: 700 12px var(--sans); fill: #fff; text-anchor: middle; }
+
+@media (max-width: 560px) {
+  .top { justify-content: center; }
+  .tab { padding: 6px 11px; }
+  .stats { gap: 8px; }
+  .stat .big { font-size: 1.6rem; }
+}
+/* Phone landscape and short screens: compact music stand */
+@media (max-height: 500px) and (orientation: landscape) {
+  body.in-practice .top { display: none; }
+  .wrap { padding-top: 8px; }
+  .practice { gap: 4px; }
+  .controls { gap: 4px 8px; }
+  .btn.small, .seg-b { min-height: 30px; padding: 3px 9px; font-size: .82rem; }
+  .ptitle { flex-direction: row; align-items: baseline; gap: 8px; }
+  .staff { max-height: 33vh; }
+  .staff-wrap { padding: 2px; }
+  .keyboard { max-height: 30vh; }
+  .latin { display: none; }
+  .message { font-size: .8rem; min-height: 0; }
+}
+@media (min-width: 1024px) {
+  .practice { padding-top: 6px; }
+}
