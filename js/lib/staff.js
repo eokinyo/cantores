@@ -54,7 +54,7 @@ export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames 
   const steps = phrase.steps;
   const { xs, width } = layoutX(steps);
   const out = [];
-  out.push('<svg class="staff" viewBox="0 0 ' + width + ' ' + STAFF_HEIGHT + '" style="min-width:' + Math.round(width * 0.72) + 'px" role="img" aria-label="' + esc(hymn.title + ', ' + phrase.latin) + '" xmlns="http://www.w3.org/2000/svg">');
+  out.push('<svg class="staff" viewBox="0 0 ' + width + ' ' + STAFF_HEIGHT + '" data-min-width="' + Math.round(width * 0.72) + '" role="img" aria-label="' + esc(hymn.title + ', ' + phrase.latin) + '" xmlns="http://www.w3.org/2000/svg">');
   for (const by of [40, 130]) for (let i = 0; i < 5; i++) out.push('<line class="line" x1="8" x2="' + (width - 4) + '" y1="' + (by + i * 10) + '" y2="' + (by + i * 10) + '"/>');
   out.push('<line class="bar" x1="8" x2="8" y1="40" y2="170"/><line class="bar" x1="' + (width - 4) + '" x2="' + (width - 4) + '" y1="40" y2="170"/>');
   out.push('<path class="clef" d="' + TREBLE_CLEF + '"/><path class="clef" d="' + BASS_CLEF + '"/><circle class="clef-dot" cx="15" cy="140" r="3.4"/><circle class="clef-dot" cx="39" cy="135" r="2"/><circle class="clef-dot" cx="39" cy="145" r="2"/>');

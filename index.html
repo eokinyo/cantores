@@ -13,14 +13,24 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="./"><img src="icons/icon-192.png" alt="" width="28" height="28"><span>Cantores</span></a>
-  <nav class="tabs" aria-label="Main">
-    <button class="tab" data-tab="today" aria-current="page">Today</button>
-    <button class="tab" data-tab="hymns">Hymns</button>
-    <button class="tab" data-tab="lessons">Lessons</button>
-    <button class="tab" data-tab="setup">Setup</button>
-  </nav>
+  <div class="top-row">
+    <a class="brand" href="./"><img src="icons/icon-192.png" alt="" width="28" height="28"><span>Cantores</span></a>
+    <nav class="tabs" aria-label="Main">
+      <button class="tab" type="button" data-tab="practice" aria-current="page">Practice</button>
+      <button class="tab" type="button" data-tab="hymns">Hymns</button>
+      <button class="tab" type="button" data-tab="lessons">Lessons</button>
+      <button class="tab" type="button" data-tab="setup">Setup</button>
+    </nav>
+  </div>
+  <div id="status-strip" class="status-strip" aria-live="polite"></div>
 </header>
+<div id="update-banner" class="update-banner" role="status" aria-live="polite" hidden>
+  <span class="update-text">New version ready</span>
+  <div class="update-actions">
+    <button type="button" class="btn small primary" id="update-refresh">Refresh</button>
+    <button type="button" class="btn small" id="update-dismiss">Dismiss</button>
+  </div>
+</div>
 <main id="main" class="wrap"></main>
 <noscript><p class="wrap">Cantores needs JavaScript.</p></noscript>
 <script type="module" src="js/app.js"></script>

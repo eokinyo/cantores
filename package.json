@@ -1,0 +1,10 @@
+{
+  "name": "cantores",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline Catholic sacred hymn piano trainer PWA",
+  "scripts": {
+    "test": "node tests/validate.mjs && node --test tests/stage3c.test.mjs"
+  }
+}
