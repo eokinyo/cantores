@@ -1,130 +1,545 @@
-// Cantores app shell: Today / Hymns / Lessons / Setup and the practice view.
-import { HYMNS, getHymn } from './data/hymns.js';
+// Cantores app shell: opens straight to the active hymn with A-B bar looping, tempo ladder, MIDI/mic/offline status, JSON backup/import, and PWA update banner.
+import { HYMNS, getHymn, getOrderedHymns } from './data/hymns.js';
 import { LESSONS, LESSON_MINUTES, getLesson } from './data/lessons.js';
 import { initAudio, noteOn, noteOff, playNote, stopAll } from './lib/audio.js';
 import { initMidi, midiSupported } from './lib/midi.js';
 import { startMic } from './lib/pitch.js';
 import { renderStaff } from './lib/staff.js';
 import { renderKeyboard, attachKeyboard } from './lib/keyboard.js';
-import { Trainer, requiredNotes } from './lib/trainer.js';
-import { createProgress, GOAL_MIN } from './lib/progress.js';
+import { Trainer, TEMPO_LADDER, findWeakBarRange, requiredNotes } from './lib/trainer.js';
+import { createProgress, dayKey } from './lib/progress.js';
+import { getStatusPillState, createUpdateBannerController } from './lib/status.js';
 import { noteToMidi } from './lib/notes.js';
 
 const $ = (s, r = document) => r.querySelector(s);
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const VALID_HYMN_IDS = HYMNS.map((h) => h.id);
 const progress = createProgress();
-const state = { tab: 'today', practice: null, input: { state: 'idle', devices: [] }, mic: null, pressed: new Map(), playing: null, lastActivity: 0 };
+
+const state = {
+  tab: 'practice',
+  practice: null,
+  input: { state: midiSupported() ? 'idle' : 'unsupported', devices: [] },
+  mic: null,
+  online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
+  swReady: false,
+  pressed: new Map(),
+  playing: null,
+  lastActivity: 0,
+  stepShownAt: Date.now(),
+  setupNotice: null,
+  confirmReset: false,
+};
+
+const handLabel = (h) => ({ rh: 'Right hand', lh: 'Left hand', both: 'Hands together' }[h] || 'Right hand');
+
+// ---------- Safe DOM helpers (zero innerHTML) ----------
+function el(tag, attrs = null, ...children) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') node.className = String(v);
+      else if (k === 'text') node.textContent = String(v);
+      else if (k === 'dataset' && typeof v === 'object') {
+        for (const [dk, dv] of Object.entries(v)) {
+          if (dv !== undefined && dv !== null) node.dataset[dk] = String(dv);
+        }
+      } else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'hidden') {
+        node[k] = Boolean(v);
+      } else if (k === 'value') {
+        node.value = String(v);
+      } else if (k.startsWith('on') && typeof v === 'function') {
+        node.addEventListener(k.slice(2).toLowerCase(), v);
+      } else {
+        node.setAttribute(k, String(v));
+      }
+    }
+  }
+  for (const ch of children.flat()) {
+    if (ch === null || ch === undefined || ch === false) continue;
+    node.appendChild(typeof ch === 'string' || typeof ch === 'number' ? document.createTextNode(String(ch)) : ch);
+  }
+  return node;
+}
+
+function mountSvg(container, svgString) {
+  if (!container) return null;
+  container.replaceChildren();
+  const doc = new DOMParser().parseFromString(svgString, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (!root || root.tagName.toLowerCase() !== 'svg') return null;
+  const imported = document.importNode(root, true);
+  container.appendChild(imported);
+  return imported;
+}
+
+// ---------- Live Status Pill Strip ----------
+function renderStatusStrip() {
+  const host = $('#status-strip');
+  if (!host) return;
+  const micSupported = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  const status = getStatusPillState({
+    midi: state.input,
+    micActive: Boolean(state.mic),
+    micSupported,
+    online: state.online,
+    swReady: state.swReady,
+  });
+  host.replaceChildren(
+    ...status.items.map((item) =>
+      el('span', { class: 'status-pill ' + item.tone, dataset: { statusKey: item.key } }, item.label)
+    )
+  );
+}
 
 // ---------- Tabs ----------
+function updateTabAria() {
+  document.querySelectorAll('.tab').forEach((b) => {
+    b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false');
+  });
+}
+
 function setTab(tab) {
   stopPlayback();
-  state.practice = null;
   state.tab = tab;
-  document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
+  state.confirmReset = false;
+  if (tab === 'practice' && !state.practice) {
+    openPractice(progress.activeHymn(VALID_HYMN_IDS));
+    return;
+  }
+  updateTabAria();
   render();
 }
-
-function nextLesson() { return LESSONS.find((l) => !progress.isComplete(l.id)) || LESSONS[LESSONS.length - 1]; }
-
-function todayView() {
-  const l = nextLesson();
-  const h = getHymn(l.hymnId);
-  const mins = progress.minutesToday();
-  const pct = Math.min(100, Math.round((mins / GOAL_MIN) * 100));
-  return '<section class="hero card"><p class="eyebrow">Today\u2019s five minutes \u00b7 Lesson ' + l.id + ' of ' + LESSONS.length + '</p>'
-    + '<h1>' + esc(l.title) + '</h1><p class="lead">' + esc(l.focus) + '</p>'
-    + '<p class="anchor"><span class="hymn-name">' + esc(h.title) + '</span> \u00b7 ' + handLabel(l.hand) + ' \u00b7 ' + Math.round(l.tempo * 100) + '% tempo</p>'
-    + '<button class="btn primary" data-lesson="' + l.id + '">Begin lesson</button></section>'
-    + '<section class="stats">'
-    + '<div class="card stat"><div class="ring" style="--p:' + pct + '"><span>' + Math.floor(mins) + '<small>/' + GOAL_MIN + ' min</small></span></div><p>Practice today</p></div>'
-    + '<div class="card stat"><p class="big">' + progress.streak() + '</p><p>Day streak <small>(best ' + progress.bestStreak() + ')</small></p></div>'
-    + '<div class="card stat"><p class="big">' + progress.data.completed.length + '<small>/' + LESSONS.length + '</small></p><p>Lessons complete</p></div>'
-    + '</section>'
-    + '<section class="card tip"><h2>Before you play</h2><p>Sit tall, let the forearms float level with the keys, and curve the fingers as if holding a small ball. Thumb is 1, little finger is 5.</p></section>';
-}
-
-function hymnsView() {
-  return '<h1 class="page-title">Hymns</h1><div class="grid">' + HYMNS.map((h) => {
-    const acc = progress.bestAccuracy(h.id, 'rh');
-    return '<button class="card hymn-card" data-hymn="' + h.id + '"><span class="eyebrow">' + esc(h.modeOrKey) + ' \u00b7 ' + (h.meter === 'free' ? 'free chant' : h.meter) + '</span>'
-      + '<span class="hymn-title">' + esc(h.title) + '</span><span class="sub">' + esc(h.subtitle) + '</span>'
-      + '<span class="meta">' + h.phrases.length + ' phrases \u00b7 ' + '\u2022'.repeat(h.difficulty) + '<span class="faint">' + '\u2022'.repeat(3 - h.difficulty) + '</span>'
-      + (h.whiteKeysOnly ? ' \u00b7 white keys' : ' \u00b7 B\u266d') + (acc != null ? ' \u00b7 best ' + Math.round(acc * 100) + '%' : '') + '</span></button>';
-  }).join('') + '</div>';
-}
-
-function lessonsView() {
-  return '<h1 class="page-title">Lessons</h1><ol class="lesson-list">' + LESSONS.map((l) => {
-    const done = progress.isComplete(l.id);
-    return '<li><button class="card lesson ' + (done ? 'done' : '') + '" data-lesson="' + l.id + '"><span class="num">' + (done ? '\u2713' : l.id) + '</span>'
-      + '<span class="body"><span class="lt">' + esc(l.title) + '</span><span class="sub">' + esc(getHymn(l.hymnId).title) + ' \u00b7 ' + handLabel(l.hand) + ' \u00b7 ' + LESSON_MINUTES + ' min</span></span></button></li>';
-  }).join('') + '</ol>';
-}
-
-function inputLabel() {
-  const s = state.input;
-  if (state.mic) return 'Microphone listening';
-  if (s.state === 'connected') return 'Piano: ' + s.devices.join(', ');
-  if (s.state === 'waiting') return 'MIDI ready, plug in the piano';
-  if (s.state === 'unsupported') return 'No Web MIDI here, use the microphone';
-  if (s.state === 'denied') return 'MIDI permission declined';
-  return 'Touch keys (no piano connected)';
-}
-
-function setupView() {
-  const p = progress.prefs;
-  const tog = (k, label) => '<label class="toggle"><input type="checkbox" data-pref="' + k + '"' + (p[k] ? ' checked' : '') + '><span>' + label + '</span></label>';
-  return '<h1 class="page-title">Setup</h1>'
-    + '<section class="card"><h2>Your piano</h2><p class="status-line"><span class="pill ' + state.input.state + '">' + esc(inputLabel()) + '</span></p>'
-    + '<p>Connect the digital piano with a USB cable, then press the button. Chrome and Edge on a computer or Android support Web MIDI.</p>'
-    + '<div class="row"><button class="btn primary" data-action="midi"' + (midiSupported() ? '' : ' disabled') + '>Connect USB piano</button>'
-    + '<button class="btn" data-action="mic">' + (state.mic ? 'Stop microphone' : 'Use microphone') + '</button></div>'
-    + '<p class="hint">Microphone mode listens to one note at a time and works on phones and tablets. Nothing is recorded or sent anywhere.</p></section>'
-    + '<section class="card"><h2>Display</h2>' + tog('showNames', 'Show note names') + tog('showFingers', 'Show finger numbers (1 to 5)')
-    + '<label class="range">Default tempo <output>' + Math.round(p.tempo * 100) + '%</output><input type="range" min="40" max="100" step="5" value="' + Math.round(p.tempo * 100) + '" data-pref-tempo></label></section>'
-    + '<section class="card"><h2>Progress</h2><p>Everything is stored only on this device.</p><button class="btn danger" data-action="reset">Reset progress</button></section>'
-    + '<section class="card"><h2>About</h2><p>Cantores teaches beginner piano through seven public domain Catholic hymns: Gregorian chants from the Liber Usualis (1961), the Sicilian Mariners\u2019 Hymn (1794) and Gruber\u2019s Stille Nacht (1818). It works offline once loaded.</p></section>';
-}
-
-const handLabel = (h) => ({ rh: 'Right hand', lh: 'Left hand', both: 'Hands together' }[h]);
 
 // ---------- Practice ----------
 function openPractice(hymnId, lesson = null) {
   initAudio();
-  const hymn = getHymn(hymnId);
+  stopPlayback();
+  const hymn = getHymn(hymnId) || getHymn(progress.activeHymn(VALID_HYMN_IDS)) || HYMNS[0];
+  progress.setActiveHymn(hymn.id);
+  const savedTempo = lesson ? lesson.tempo : progress.getHymnTempo(hymn.id);
+  const savedLoop = lesson ? null : progress.getHymnLoop(hymn.id);
   const trainer = new Trainer(hymn, {
-    mode: 'wait', hand: lesson ? lesson.hand : 'rh', tempo: lesson ? lesson.tempo : progress.prefs.tempo, phrases: lesson ? lesson.phrases : null,
+    mode: 'wait',
+    hand: lesson ? lesson.hand : 'rh',
+    tempo: savedTempo,
+    phrases: lesson ? lesson.phrases : null,
+    barLoop: savedLoop,
   });
-  state.practice = { hymn, trainer, lesson, startedAt: Date.now(), message: lesson ? lesson.focus : 'Play the highlighted key. The music waits for you.' };
+  const startBar = savedLoop ? savedLoop.startBar : 1;
+  const endBar = savedLoop ? Math.min(savedLoop.endBar, trainer.totalBars) : Math.min(2, trainer.totalBars);
+  state.tab = 'practice';
+  state.practice = {
+    hymn,
+    trainer,
+    lesson,
+    barA: startBar,
+    barB: endBar,
+    startedAt: Date.now(),
+    message: lesson ? lesson.focus : 'Play the highlighted key. The music waits for you.',
+  };
   state.lastActivity = Date.now();
+  state.stepShownAt = Date.now();
+  updateTabAria();
   render();
 }
 
-function practiceView() {
-  const { hymn, trainer, lesson, message } = state.practice;
-  const p = progress.prefs;
-  const ph = trainer.phrase;
-  const seg = (name, val, label) => '<button class="seg-b" data-' + name + '="' + val + '" aria-pressed="' + ((name === 'mode' ? trainer.mode : trainer.hand) === val) + '">' + label + '</button>';
-  return '<div class="practice">'
-    + '<header class="transport"><button class="btn ghost" data-action="back" aria-label="Back">\u2190</button>'
-    + '<div class="ptitle"><span class="hymn-title">' + esc(hymn.title) + '</span><span class="sub">' + (lesson ? 'Lesson ' + lesson.id + ' \u00b7 ' : '') + esc(ph.label) + ' of ' + hymn.phrases.length + '</span></div>'
-    + '<span class="pill ' + (state.mic ? 'connected' : state.input.state) + '" title="Input">' + (state.mic ? 'Mic' : state.input.state === 'connected' ? 'MIDI' : 'Touch') + '</span></header>'
-    + '<div class="controls">'
-    + '<div class="seg" role="group" aria-label="Mode">' + seg('mode', 'wait', 'Wait') + seg('mode', 'listen', 'Listen') + '</div>'
-    + '<div class="seg" role="group" aria-label="Hands">' + seg('hand', 'rh', 'RH') + seg('hand', 'lh', 'LH') + seg('hand', 'both', 'Both') + '</div>'
-    + '<label class="tempo">Tempo <output>' + Math.round(trainer.tempo * 100) + '%</output><input type="range" min="40" max="100" step="5" value="' + Math.round(trainer.tempo * 100) + '" data-tempo></label>'
-    + '<div class="row tight"><button class="btn small" data-action="prev" aria-label="Previous phrase">\u2039</button>'
-    + '<button class="btn small" data-action="loop" aria-pressed="' + trainer.loop + '">Loop</button>'
-    + '<button class="btn small" data-action="next" aria-label="Next phrase">\u203a</button>'
-    + '<button class="btn small" data-action="names" aria-pressed="' + p.showNames + '">Names</button>'
-    + (trainer.mode === 'listen' ? '<button class="btn small primary" data-action="play">' + (state.playing ? 'Pause' : 'Play') + '</button>' : '<button class="btn small" data-action="restart">Restart</button>')
-    + '</div></div>'
-    + '<div class="staff-wrap" id="staff">' + renderStaff({ hymn, phrase: ph, current: trainer.done ? ph.steps.length : trainer.step, hand: trainer.hand, showNames: p.showNames, showFingers: p.showFingers, loop: trainer.loop }).svg + '</div>'
-    + '<p class="latin"><em>' + esc(ph.latin) + '</em></p>'
-    + '<p class="message" id="msg">' + esc(message) + '</p>'
-    + '<div class="kb-wrap" id="kb"></div></div>';
+function applyBarLoopFromUI(enable) {
+  const pr = state.practice;
+  if (!pr) return;
+  stopPlayback();
+  const a = Math.min(pr.barA, pr.barB);
+  const b = Math.max(pr.barA, pr.barB);
+  pr.barA = a;
+  pr.barB = b;
+  if (enable) {
+    pr.trainer.setBarLoop(a, b, true);
+    progress.setHymnLoop(pr.hymn.id, { startBar: a, endBar: b, enabled: true });
+    pr.message = a === b ? 'Looping bar ' + a + '.' : 'Looping bars ' + a + ' to ' + b + '.';
+  } else {
+    pr.trainer.clearBarLoop();
+    progress.setHymnLoop(pr.hymn.id, null);
+    pr.message = 'Bar loop off.';
+  }
+  state.stepShownAt = Date.now();
+  render();
 }
 
+function loopWeakBars() {
+  const pr = state.practice;
+  if (!pr) return;
+  stopPlayback();
+  const weakStats = progress.getWeakBars(pr.hymn.id);
+  const res = findWeakBarRange(pr.hymn, weakStats);
+  pr.barA = res.startBar;
+  pr.barB = res.endBar;
+  pr.trainer.setBarLoop(res.startBar, res.endBar, true);
+  progress.setHymnLoop(pr.hymn.id, { startBar: res.startBar, endBar: res.endBar, enabled: true });
+  pr.message = res.hasWeakData
+    ? 'Looping weak bars ' + res.startBar + '–' + res.endBar + ' (bar ' + res.weakestBar + ' needs focus).'
+    : 'No weak bars recorded yet. Looping bars ' + res.startBar + '–' + res.endBar + ' to begin.';
+  state.stepShownAt = Date.now();
+  render();
+}
+
+function buildPracticeView() {
+  const pr = state.practice;
+  const { hymn, trainer, lesson, message } = pr;
+  const p = progress.prefs;
+  const ph = trainer.phrase;
+  const ordered = getOrderedHymns();
+  const activePct = Math.round(trainer.tempo * 100);
+  const isAbLoop = Boolean(trainer.barLoop && trainer.loop);
+
+  const hymnSelect = el(
+    'select',
+    {
+      class: 'select',
+      id: 'hymn-select',
+      'aria-label': 'Active hymn',
+      onChange: (e) => openPractice(e.target.value),
+    },
+    ordered.map((h) =>
+      el('option', { value: h.id, selected: h.id === hymn.id }, h.title + (h.subtitle ? ' · ' + h.subtitle : ''))
+    )
+  );
+
+  const modeSeg = el(
+    'div',
+    { class: 'seg', role: 'group', 'aria-label': 'Mode' },
+    el('button', { type: 'button', class: 'seg-b', dataset: { mode: 'wait' }, 'aria-pressed': String(trainer.mode === 'wait') }, 'Wait'),
+    el('button', { type: 'button', class: 'seg-b', dataset: { mode: 'listen' }, 'aria-pressed': String(trainer.mode === 'listen') }, 'Listen')
+  );
+
+  const handSeg = el(
+    'div',
+    { class: 'seg', role: 'group', 'aria-label': 'Hands' },
+    el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'rh' }, 'aria-pressed': String(trainer.hand === 'rh') }, 'RH'),
+    el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'lh' }, 'aria-pressed': String(trainer.hand === 'lh') }, 'LH'),
+    el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'both' }, 'aria-pressed': String(trainer.hand === 'both') }, 'Both')
+  );
+
+  const tempoLadder = el(
+    'div',
+    { class: 'bar-group', role: 'group', 'aria-label': 'Tempo ladder' },
+    el('span', { class: 'bar-label' }, 'Tempo'),
+    el(
+      'div',
+      { class: 'ladder' },
+      TEMPO_LADDER.map((t) => {
+        const pct = Math.round(t * 100);
+        const pressed = Math.abs(trainer.tempo - t) < 0.01;
+        return el(
+          'button',
+          {
+            type: 'button',
+            class: 'ladder-btn',
+            dataset: { tempoStep: String(t) },
+            'aria-pressed': String(pressed),
+          },
+          pct + '%'
+        );
+      })
+    ),
+    el('output', { id: 'tempo-out' }, activePct + '%')
+  );
+
+  const barOptions = (selectedBar) =>
+    Array.from({ length: trainer.totalBars }, (_, idx) => {
+      const n = idx + 1;
+      return el('option', { value: String(n), selected: n === selectedBar }, 'Bar ' + n);
+    });
+
+  const barASelect = el(
+    'select',
+    {
+      class: 'bar-select',
+      id: 'bar-a',
+      'aria-label': 'Loop start bar A',
+      onChange: (e) => {
+        pr.barA = Number(e.target.value);
+        if (pr.barB < pr.barA) pr.barB = pr.barA;
+        if (trainer.barLoop && trainer.loop) applyBarLoopFromUI(true);
+        else render();
+      },
+    },
+    barOptions(pr.barA)
+  );
+
+  const barBSelect = el(
+    'select',
+    {
+      class: 'bar-select',
+      id: 'bar-b',
+      'aria-label': 'Loop end bar B',
+      onChange: (e) => {
+        pr.barB = Number(e.target.value);
+        if (pr.barB < pr.barA) pr.barA = pr.barB;
+        if (trainer.barLoop && trainer.loop) applyBarLoopFromUI(true);
+        else render();
+      },
+    },
+    barOptions(pr.barB)
+  );
+
+  const abLoopGroup = el(
+    'div',
+    { class: 'bar-group', role: 'group', 'aria-label': 'A-B bar loop' },
+    el('span', { class: 'bar-label' }, 'A–B Loop'),
+    barASelect,
+    el('span', { class: 'sub' }, 'to'),
+    barBSelect,
+    el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn small',
+        dataset: { action: 'toggle-ab' },
+        'aria-pressed': String(isAbLoop),
+      },
+      isAbLoop ? 'Loop On' : 'Loop Off'
+    ),
+    el('button', { type: 'button', class: 'btn small', dataset: { action: 'weak-bars' } }, 'Loop weak bars'),
+    el('button', { type: 'button', class: 'btn small', dataset: { action: 'reset-ab' } }, 'Reset')
+  );
+
+  const navBtns = el(
+    'div',
+    { class: 'row tight' },
+    el('button', { type: 'button', class: 'btn small', dataset: { action: 'prev' }, 'aria-label': 'Previous phrase' }, '‹'),
+    el('button', { type: 'button', class: 'btn small', dataset: { action: 'next' }, 'aria-label': 'Next phrase' }, '›'),
+    el('button', { type: 'button', class: 'btn small', dataset: { action: 'names' }, 'aria-pressed': String(p.showNames) }, 'Names'),
+    trainer.mode === 'listen'
+      ? el('button', { type: 'button', class: 'btn small primary', dataset: { action: 'play' } }, state.playing ? 'Pause' : 'Play')
+      : el('button', { type: 'button', class: 'btn small', dataset: { action: 'restart' } }, 'Restart')
+  );
+
+  return el(
+    'div',
+    { class: 'practice' },
+    el(
+      'div',
+      { class: 'transport' },
+      el(
+        'div',
+        { class: 'ptitle' },
+        el('span', { class: 'hymn-title' }, hymn.title),
+        el(
+          'span',
+          { class: 'sub', id: 'practice-sub' },
+          (lesson ? 'Lesson ' + lesson.id + ' · ' : '') + ph.label + ' of ' + hymn.phrases.length
+        )
+      ),
+      el(
+        'div',
+        { class: 'hymn-switcher' },
+        el('span', { class: 'bar-chip', id: 'bar-chip' }, 'Bar ' + trainer.currentBarNumber + ' of ' + trainer.totalBars),
+        hymnSelect
+      )
+    ),
+    el('div', { class: 'controls' }, modeSeg, handSeg, navBtns),
+    el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup),
+    el('div', { class: 'staff-wrap', id: 'staff' }),
+    el('p', { class: 'latin' }, el('em', { id: 'latin-text' }, ph.latin)),
+    el('p', { class: 'message', id: 'msg' }, message),
+    el('div', { class: 'kb-wrap', id: 'kb' })
+  );
+}
+
+function buildHymnsView() {
+  const ordered = getOrderedHymns();
+  const activeId = progress.activeHymn(VALID_HYMN_IDS);
+  return el(
+    'div',
+    null,
+    el('h1', { class: 'page-title' }, 'Hymns'),
+    el(
+      'div',
+      { class: 'grid' },
+      ordered.map((h) => {
+        const acc = progress.bestAccuracy(h.id, 'rh');
+        const isActive = h.id === activeId;
+        const metaParts = [
+          h.phrases.length + ' phrases',
+          h.whiteKeysOnly ? 'white keys' : 'B♭',
+        ];
+        if (acc != null) metaParts.push('best ' + Math.round(acc * 100) + '%');
+        if (isActive) metaParts.unshift('Active');
+
+        return el(
+          'button',
+          {
+            type: 'button',
+            class: 'card hymn-card' + (isActive ? ' active-hymn' : ''),
+            dataset: { hymn: h.id },
+          },
+          el('span', { class: 'eyebrow' }, h.modeOrKey + ' · ' + (h.meter === 'free' ? 'free chant' : h.meter)),
+          el('span', { class: 'hymn-title' }, h.title),
+          el('span', { class: 'sub' }, h.subtitle),
+          el('span', { class: 'meta' }, metaParts.join(' · '))
+        );
+      })
+    )
+  );
+}
+
+function buildLessonsView() {
+  return el(
+    'div',
+    null,
+    el('h1', { class: 'page-title' }, 'Lessons'),
+    el(
+      'ol',
+      { class: 'lesson-list' },
+      LESSONS.map((l) => {
+        const done = progress.isComplete(l.id);
+        return el(
+          'li',
+          null,
+          el(
+            'button',
+            { type: 'button', class: 'card lesson' + (done ? ' done' : ''), dataset: { lesson: String(l.id) } },
+            el('span', { class: 'num' }, done ? '✓' : String(l.id)),
+            el(
+              'span',
+              { class: 'body' },
+              el('span', { class: 'lt' }, l.title),
+              el('span', { class: 'sub' }, getHymn(l.hymnId).title + ' · ' + handLabel(l.hand) + ' · ' + LESSON_MINUTES + ' min')
+            )
+          )
+        );
+      })
+    )
+  );
+}
+
+function buildSetupView() {
+  const p = progress.prefs;
+  const tempoPct = Math.round(p.tempo * 100);
+
+  const importInput = el('input', {
+    type: 'file',
+    id: 'import-json-input',
+    class: 'sr-only',
+    accept: 'application/json,.json',
+    onChange: async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const res = progress.importJson(text, VALID_HYMN_IDS);
+        if (res.ok) {
+          state.setupNotice = {
+            tone: 'ok',
+            text: 'Backup restored (' + res.lessonsCount + ' lessons complete). Active hymn: ' + (getHymn(res.activeHymnId)?.title || res.activeHymnId) + '.',
+          };
+          state.practice = null;
+        } else {
+          state.setupNotice = { tone: 'err', text: res.error };
+        }
+      } catch {
+        state.setupNotice = { tone: 'err', text: 'Could not read the selected file.' };
+      }
+      e.target.value = '';
+      render();
+    },
+  });
+
+  const makeToggle = (prefKey, label) =>
+    el(
+      'label',
+      { class: 'toggle' },
+      el('input', {
+        type: 'checkbox',
+        checked: Boolean(p[prefKey]),
+        onChange: (e) => progress.setPref(prefKey, e.target.checked),
+      }),
+      el('span', null, label)
+    );
+
+  const noticeNode = state.setupNotice
+    ? el('p', { class: 'inline-notice ' + state.setupNotice.tone, role: 'status' }, state.setupNotice.text)
+    : null;
+
+  const resetRow = state.confirmReset
+    ? el(
+        'div',
+        { class: 'row reset-row' },
+        el('span', { class: 'sub' }, 'Clear all practice data on this device?'),
+        el('button', { type: 'button', class: 'btn danger', dataset: { action: 'confirm-reset' } }, 'Yes, reset'),
+        el('button', { type: 'button', class: 'btn', dataset: { action: 'cancel-reset' } }, 'Cancel')
+      )
+    : el('div', { class: 'row reset-row' }, el('button', { type: 'button', class: 'btn danger', dataset: { action: 'reset' } }, 'Reset progress'));
+
+  const tempoOutput = el('output', null, tempoPct + '%');
+
+  return el(
+    'div',
+    null,
+    el('h1', { class: 'page-title' }, 'Setup'),
+    el(
+      'section',
+      { class: 'card' },
+      el('h2', null, 'Your piano'),
+      el('p', null, 'Connect the digital piano with a USB cable, then press Connect USB piano. Chrome and Edge on a computer or Android support Web MIDI.'),
+      el(
+        'div',
+        { class: 'row' },
+        el('button', { type: 'button', class: 'btn primary', dataset: { action: 'midi' }, disabled: !midiSupported() }, 'Connect USB piano'),
+        el('button', { type: 'button', class: 'btn', dataset: { action: 'mic' } }, state.mic ? 'Stop microphone' : 'Use microphone')
+      ),
+      el('p', { class: 'hint' }, 'Microphone mode listens to one note at a time and works on phones and tablets. Nothing is recorded or sent anywhere.')
+    ),
+    el(
+      'section',
+      { class: 'card' },
+      el('h2', null, 'Display & default tempo'),
+      makeToggle('showNames', 'Show note names'),
+      makeToggle('showFingers', 'Show finger numbers (1 to 5)'),
+      el(
+        'label',
+        { class: 'range' },
+        'Default tempo ',
+        tempoOutput,
+        el('input', {
+          type: 'range',
+          min: '40',
+          max: '100',
+          step: '5',
+          value: String(tempoPct),
+          onInput: (e) => {
+            progress.setPref('tempo', Number(e.target.value) / 100);
+            tempoOutput.textContent = e.target.value + '%';
+          },
+        })
+      )
+    ),
+    el(
+      'section',
+      { class: 'card' },
+      el('h2', null, 'Backup & progress'),
+      el('p', null, 'Practice progress stays on this device. Export a JSON backup anytime or restore from an earlier file.'),
+      el(
+        'div',
+        { class: 'row' },
+        el('button', { type: 'button', class: 'btn primary', dataset: { action: 'export-json' } }, 'Export JSON'),
+        el('button', { type: 'button', class: 'btn', dataset: { action: 'import-json' } }, 'Import JSON'),
+        importInput
+      ),
+      noticeNode,
+      el('p', { class: 'hint' }, 'Today’s practice: ' + Math.round(progress.minutesToday() * 10) / 10 + ' min · Lessons complete: ' + progress.data.completed.length + ' of ' + LESSONS.length + '.'),
+      resetRow
+    ),
+    el(
+      'section',
+      { class: 'card' },
+      el('h2', null, 'About'),
+      el('p', null, 'Cantores teaches beginner piano through seven public domain Catholic hymns: Gregorian chants from the Liber Usualis (1961), the Sicilian Mariners’ Hymn (1794), and Gruber’s Stille Nacht (1818). Works offline once loaded.')
+    )
+  );
+}
+
+// ---------- Practice rendering & interaction ----------
 function currentTargets() {
   const t = state.practice.trainer;
   const m = new Map();
@@ -136,51 +551,78 @@ function currentTargets() {
 }
 
 function refreshPractice() {
-  if (!state.practice) return;
+  if (!state.practice || state.tab !== 'practice') return;
   const { hymn, trainer } = state.practice;
   const p = progress.prefs;
   const ph = trainer.phrase;
   const cur = trainer.done ? ph.steps.length : trainer.step;
   const r = renderStaff({ hymn, phrase: ph, current: cur, hand: trainer.hand, showNames: p.showNames, showFingers: p.showFingers, loop: trainer.loop });
   const st = $('#staff');
-  st.innerHTML = r.svg;
-  const svg = st.firstChild;
-  const xi = r.xs[Math.min(cur, r.xs.length - 1)];
-  const scale = svg.getBoundingClientRect().width / r.width;
-  st.scrollLeft = Math.max(0, xi * scale - st.clientWidth / 2);
-  $('#kb').innerHTML = renderKeyboard({ targets: currentTargets(), pressed: state.pressed, showNames: p.showNames, showFingers: p.showFingers });
-  $('#msg').textContent = state.practice.message;
-  const sub = $('.ptitle .sub');
-  if (sub) sub.textContent = (state.practice.lesson ? 'Lesson ' + state.practice.lesson.id + ' \u00b7 ' : '') + ph.label + ' of ' + hymn.phrases.length;
-  const lat = $('.latin em');
+  const svg = mountSvg(st, r.svg);
+  if (svg && st) {
+    const xi = r.xs[Math.min(cur, r.xs.length - 1)];
+    const rectW = svg.getBoundingClientRect().width;
+    if (rectW > 0 && r.width > 0) {
+      const scale = rectW / r.width;
+      st.scrollLeft = Math.max(0, xi * scale - st.clientWidth / 2);
+    }
+  }
+  mountSvg($('#kb'), renderKeyboard({ targets: currentTargets(), pressed: state.pressed, showNames: p.showNames, showFingers: p.showFingers }));
+  const msgEl = $('#msg');
+  if (msgEl) msgEl.textContent = state.practice.message;
+  const sub = $('#practice-sub');
+  if (sub) sub.textContent = (state.practice.lesson ? 'Lesson ' + state.practice.lesson.id + ' · ' : '') + ph.label + ' of ' + hymn.phrases.length;
+  const lat = $('#latin-text');
   if (lat) lat.textContent = ph.latin;
+  const chip = $('#bar-chip');
+  if (chip) chip.textContent = 'Bar ' + trainer.currentBarNumber + ' of ' + trainer.totalBars;
 }
 
 function flash(midi, kind) {
   state.pressed.set(midi, kind);
-  setTimeout(() => { if (state.pressed.get(midi) === kind) { state.pressed.delete(midi); refreshPractice(); } }, 350);
+  setTimeout(() => {
+    if (state.pressed.get(midi) === kind) {
+      state.pressed.delete(midi);
+      refreshPractice();
+    }
+  }, 350);
 }
 
 function handleNoteOn(midi, velocity = 90, fromTouch = false) {
-  state.lastActivity = Date.now();
-  if (fromTouch || state.input.state !== 'connected') noteOn(midi, velocity); // the piano plays itself
-  if (!state.practice) return;
+  const now = Date.now();
+  state.lastActivity = now;
+  if (fromTouch || state.input.state !== 'connected') noteOn(midi, velocity);
+  if (!state.practice || state.tab !== 'practice') return;
   const pr = state.practice;
   const t = pr.trainer;
-  if (t.mode !== 'wait') { flash(midi, 'on'); refreshPractice(); return; }
+  if (t.mode !== 'wait') {
+    flash(midi, 'on');
+    refreshPractice();
+    return;
+  }
   const prevPhrase = t.phraseIndex;
+  const hesitated = now - state.stepShownAt > 4000;
   const res = t.press(midi);
-  if (res.result === 'wrong') { flash(midi, 'bad'); pr.message = 'Not quite. Find the highlighted key and try again.'; }
-  else if (res.result !== 'ignored') {
+  if (res.result === 'wrong') {
+    progress.recordBarResult(pr.hymn.id, res.barNumber, { wrong: true });
+    flash(midi, 'bad');
+    pr.message = 'Not quite. Find the highlighted key and try again.';
+  } else if (res.result !== 'ignored') {
+    progress.recordBarResult(pr.hymn.id, res.barNumber, { wrong: false, hesitated });
     flash(midi, 'ok');
+    state.stepShownAt = now;
     if (res.event === 'finished') finishRun();
+    else if (res.event === 'ab-loop') pr.message = 'Looping back to bar ' + t.barLoop.startBar + '.';
     else if (res.event === 'phrase-loop') pr.message = 'Phrase complete. Again, a little more smoothly.';
     else if (t.phraseIndex !== prevPhrase) pr.message = 'Lovely. On to ' + t.phrase.label.toLowerCase() + '.';
     else pr.message = res.result === 'partial' ? 'Good, now the other hand.' : 'Yes.';
   }
   refreshPractice();
 }
-function handleNoteOff(midi, fromTouch = false) { if (fromTouch || state.input.state !== 'connected') noteOff(midi); }
+
+function handleNoteOff(midi, fromTouch = false) {
+  if (fromTouch || state.input.state !== 'connected') noteOff(midi);
+}
 
 function finishRun() {
   const pr = state.practice;
@@ -190,91 +632,223 @@ function finishRun() {
   if (pr.lesson) {
     progress.completeLesson(pr.lesson.id);
     pr.message = 'Lesson ' + pr.lesson.id + ' complete with ' + Math.round(acc * 100) + '% first try notes. ' + (t.hand !== 'both' && pr.lesson.id >= 7 ? 'Next, try Both hands.' : 'Deo gratias!');
-  } else pr.message = 'Hymn complete: ' + Math.round(acc * 100) + '% first try notes.';
+  } else {
+    pr.message = 'Hymn complete: ' + Math.round(acc * 100) + '% first try notes.';
+  }
 }
 
-// Listen mode playback
+// ---------- Listen Mode playback ----------
 function stopPlayback() {
-  if (state.playing) { state.playing.timers.forEach(clearTimeout); state.playing = null; stopAll(); }
+  if (state.playing) {
+    state.playing.timers.forEach(clearTimeout);
+    state.playing = null;
+    stopAll();
+  }
 }
-function playPhrase() {
+
+function playRange() {
   const t = state.practice.trainer;
   initAudio();
-  const sched = t.schedule();
+  const { items, totalMs } = t.scheduleRange();
   const timers = [];
-  sched.forEach((ev) => timers.push(setTimeout(() => {
-    t.step = ev.stepIndex;
-    ev.notes.forEach((n) => playNote(n.midi, n.durMs / 1000, 80));
-    refreshPractice();
-  }, ev.atMs)));
-  const end = sched.length ? sched[sched.length - 1].atMs + t.stepDurationMs(t.phrase.steps[sched.length - 1]) : 0;
+  items.forEach((ev) => {
+    timers.push(setTimeout(() => {
+      const pIdx = t.phraseList.indexOf(ev.phraseIndex);
+      if (pIdx >= 0) t.pIdx = pIdx;
+      t.step = ev.stepIndex;
+      ev.notes.forEach((n) => playNote(n.midi, n.durMs / 1000, 80));
+      refreshPractice();
+    }, ev.atMs));
+  });
   timers.push(setTimeout(() => {
     state.lastActivity = Date.now();
-    if (t.loop) return playPhrase();
-    if (t.pIdx + 1 < t.phraseList.length) { t.pIdx++; t.step = 0; return playPhrase(); }
-    t.step = 0; state.playing = null; render();
-  }, end));
+    if (t.loop) return playRange();
+    if (t.pIdx + 1 < t.phraseList.length) {
+      t.pIdx++;
+      t.step = 0;
+      return playRange();
+    }
+    t.step = 0;
+    state.playing = null;
+    render();
+  }, totalMs));
   state.playing = { timers };
 }
 
-// ---------- Render & events ----------
-function render() {
-  const main = $('#main');
-  document.body.classList.toggle('in-practice', !!state.practice);
-  if (state.practice) { main.innerHTML = practiceView(); refreshPractice(); return; }
-  main.innerHTML = { today: todayView, hymns: hymnsView, lessons: lessonsView, setup: setupView }[state.tab]();
+// ---------- JSON Backup Download ----------
+function downloadBackup() {
+  const payload = progress.exportJson();
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: 'cantores-backup-' + dayKey(Date.now()) + '.json' });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  state.setupNotice = { tone: 'ok', text: 'Backup downloaded as cantores-backup-' + dayKey(Date.now()) + '.json.' };
+  render();
 }
 
+// ---------- Render ----------
+function render() {
+  const main = $('#main');
+  if (!main) return;
+  const inPractice = state.tab === 'practice' && Boolean(state.practice);
+  document.body.classList.toggle('in-practice', inPractice);
+  renderStatusStrip();
+  if (inPractice) {
+    main.replaceChildren(buildPracticeView());
+    refreshPractice();
+    return;
+  }
+  const view = {
+    hymns: buildHymnsView,
+    lessons: buildLessonsView,
+    setup: buildSetupView,
+  }[state.tab] || buildHymnsView;
+  main.replaceChildren(view());
+}
+
+// ---------- MIDI & Mic ----------
 async function connectMidi() {
   await initMidi({
     onNoteOn: (m, v) => handleNoteOn(m, v),
     onNoteOff: (m) => handleNoteOff(m),
-    onStatusChange: (s) => { state.input = s; progress.setPref('input', 'midi'); if (!state.practice) render(); },
+    onStatusChange: (s) => {
+      state.input = s;
+      progress.setPref('input', 'midi');
+      renderStatusStrip();
+      if (state.tab === 'setup') render();
+    },
   });
 }
+
 async function toggleMic() {
-  if (state.mic) { state.mic(); state.mic = null; render(); return; }
+  if (state.mic) {
+    state.mic();
+    state.mic = null;
+    renderStatusStrip();
+    if (state.tab === 'setup') render();
+    return;
+  }
   try {
     state.mic = await startMic({ onNoteDetected: (m) => handleNoteOn(m, 0) });
     progress.setPref('input', 'mic');
-  } catch { alert('Microphone permission is needed for microphone mode.'); }
-  render();
+    state.setupNotice = null;
+  } catch {
+    state.setupNotice = { tone: 'err', text: 'Microphone permission is needed for microphone mode.' };
+  }
+  renderStatusStrip();
+  if (state.tab === 'setup') render();
 }
 
+// ---------- Events ----------
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button, [data-tab]');
   if (!b) return;
   if (b.dataset.tab) return setTab(b.dataset.tab);
   if (b.dataset.hymn) return openPractice(b.dataset.hymn);
-  if (b.dataset.lesson) { const l = getLesson(b.dataset.lesson); return openPractice(l.hymnId, l); }
+  if (b.dataset.lesson) {
+    const l = getLesson(b.dataset.lesson);
+    return openPractice(l.hymnId, l);
+  }
   const pr = state.practice;
-  if (b.dataset.mode && pr) { stopPlayback(); pr.trainer.setMode(b.dataset.mode); pr.message = b.dataset.mode === 'listen' ? 'Press Play to hear the phrase at your tempo.' : 'Play the highlighted key. The music waits for you.'; return render(); }
-  if (b.dataset.hand && pr) { stopPlayback(); pr.trainer.setHand(b.dataset.hand); return render(); }
+  if (b.dataset.mode && pr) {
+    stopPlayback();
+    pr.trainer.setMode(b.dataset.mode);
+    pr.message = b.dataset.mode === 'listen'
+      ? 'Press Play to hear the music at your tempo.'
+      : 'Play the highlighted key. The music waits for you.';
+    return render();
+  }
+  if (b.dataset.hand && pr) {
+    stopPlayback();
+    pr.trainer.setHand(b.dataset.hand);
+    return render();
+  }
+  if (b.dataset.tempoStep && pr) {
+    const t = Number(b.dataset.tempoStep);
+    pr.trainer.setTempo(t);
+    progress.setHymnTempo(pr.hymn.id, t);
+    return render();
+  }
   switch (b.dataset.action) {
-    case 'back': return setTab(state.tab);
-    case 'prev': stopPlayback(); pr.trainer.gotoPhrase(-1); return render();
-    case 'next': stopPlayback(); pr.trainer.gotoPhrase(1); return render();
-    case 'loop': pr.trainer.loop = !pr.trainer.loop; return render();
-    case 'restart': pr.trainer.restartPhrase(); return render();
-    case 'names': progress.setPref('showNames', !progress.prefs.showNames); return render();
-    case 'play': if (state.playing) stopPlayback(); else playPhrase(); return render();
-    case 'midi': return connectMidi();
-    case 'mic': return toggleMic();
-    case 'reset': if (confirm('Reset all progress on this device?')) { progress.reset(); render(); } return;
+    case 'prev':
+      if (!pr) return;
+      stopPlayback();
+      pr.trainer.gotoPhrase(-1);
+      return render();
+    case 'next':
+      if (!pr) return;
+      stopPlayback();
+      pr.trainer.gotoPhrase(1);
+      return render();
+    case 'toggle-ab':
+      if (!pr) return;
+      return applyBarLoopFromUI(!(pr.trainer.barLoop && pr.trainer.loop));
+    case 'weak-bars':
+      return loopWeakBars();
+    case 'reset-ab':
+      if (!pr) return;
+      pr.barA = 1;
+      pr.barB = Math.min(2, pr.trainer.totalBars);
+      return applyBarLoopFromUI(false);
+    case 'restart':
+      if (!pr) return;
+      pr.trainer.restartPhrase();
+      state.stepShownAt = Date.now();
+      return render();
+    case 'names':
+      progress.setPref('showNames', !progress.prefs.showNames);
+      return render();
+    case 'play':
+      if (!pr) return;
+      if (state.playing) stopPlayback();
+      else playRange();
+      return render();
+    case 'midi':
+      return connectMidi();
+    case 'mic':
+      return toggleMic();
+    case 'export-json':
+      return downloadBackup();
+    case 'import-json': {
+      const inp = $('#import-json-input');
+      if (inp) inp.click();
+      return;
+    }
+    case 'reset':
+      state.confirmReset = true;
+      return render();
+    case 'cancel-reset':
+      state.confirmReset = false;
+      return render();
+    case 'confirm-reset':
+      progress.reset();
+      state.confirmReset = false;
+      state.practice = null;
+      state.setupNotice = { tone: 'ok', text: 'Progress reset on this device.' };
+      return render();
   }
 });
-document.addEventListener('input', (e) => {
-  const el = e.target;
-  if (el.dataset.pref) { progress.setPref(el.dataset.pref, el.checked); return; }
-  if ('prefTempo' in el.dataset) { progress.setPref('tempo', Number(el.value) / 100); el.previousElementSibling.textContent = el.value + '%'; return; }
-  if ('tempo' in el.dataset && state.practice) { state.practice.trainer.setTempo(Number(el.value) / 100); el.previousElementSibling.textContent = el.value + '%'; }
-});
+
 document.addEventListener('keydown', (e) => {
-  if (!state.practice || e.target.matches('input')) return;
+  if (!state.practice || state.tab !== 'practice' || e.target.matches('input, select')) return;
   const k = e.key.toLowerCase();
-  if (k === ' ') { e.preventDefault(); if (state.practice.trainer.mode === 'listen') { if (state.playing) stopPlayback(); else playPhrase(); render(); } }
-  else if (k === 'r') { state.practice.trainer.loop = !state.practice.trainer.loop; render(); }
-  else if (k === 'arrowleft' || k === 'arrowright') { stopPlayback(); state.practice.trainer.gotoPhrase(k === 'arrowleft' ? -1 : 1); render(); }
+  if (k === ' ') {
+    e.preventDefault();
+    if (state.practice.trainer.mode === 'listen') {
+      if (state.playing) stopPlayback();
+      else playRange();
+      render();
+    }
+  } else if (k === 'r') {
+    applyBarLoopFromUI(!(state.practice.trainer.barLoop && state.practice.trainer.loop));
+  } else if (k === 'arrowleft' || k === 'arrowright') {
+    stopPlayback();
+    state.practice.trainer.gotoPhrase(k === 'arrowleft' ? -1 : 1);
+    render();
+  }
 });
 
 attachKeyboard(document.getElementById('main'), {
@@ -282,15 +856,41 @@ attachKeyboard(document.getElementById('main'), {
   onUp: (m) => handleNoteOff(m, true),
 });
 
+window.addEventListener('online', () => { state.online = true; renderStatusStrip(); });
+window.addEventListener('offline', () => { state.online = false; renderStatusStrip(); });
+
 // Count practice minutes while the practice view is open and in use.
 setInterval(() => {
-  if (state.practice && !document.hidden && Date.now() - state.lastActivity < 45000) progress.addMinutes(0.25);
+  if (state.practice && state.tab === 'practice' && !document.hidden && Date.now() - state.lastActivity < 45000) {
+    progress.addMinutes(0.25);
+  }
 }, 15000);
 
-if (!midiSupported()) state.input = { state: 'unsupported', devices: [] };
-render();
+// ---------- Calm 1-tap PWA update banner ----------
+const updateBanner = $('#update-banner');
+const updateRefreshBtn = $('#update-refresh');
+const updateDismissBtn = $('#update-dismiss');
+
+const updateCtrl = createUpdateBannerController({
+  onShow: () => { if (updateBanner) updateBanner.hidden = false; },
+  onHide: () => { if (updateBanner) updateBanner.hidden = true; },
+  reload: () => window.location.reload(),
+  hasController: () => Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
+});
+
+if (updateRefreshBtn) updateRefreshBtn.addEventListener('click', () => updateCtrl.applyUpdate());
+if (updateDismissBtn) updateDismissBtn.addEventListener('click', () => updateCtrl.dismiss());
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => updateCtrl.handleControllerChange());
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    state.swReady = true;
+    renderStatusStrip();
+    updateCtrl.attachRegistration(reg);
+  }).catch(() => {});
 }
+
+// ---------- Boot: open straight to the active hymn ----------
+openPractice(progress.activeHymn(VALID_HYMN_IDS));
+
 export { requiredNotes };

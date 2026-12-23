@@ -167,5 +167,15 @@ const RAW = [
   },
 ];
 
-export const HYMNS = RAW.map(buildHymn);
+export const PRIORITY_HYMN_IDS = ['o-sanctissima', 'alma-redemptoris', 'veni-creator'];
+
+export function getOrderedHymns(list = HYMNS) {
+  const rank = (id) => {
+    const idx = PRIORITY_HYMN_IDS.indexOf(id);
+    return idx === -1 ? PRIORITY_HYMN_IDS.length : idx;
+  };
+  return [...list].sort((a, b) => rank(a.id) - rank(b.id));
+}
+
+export const HYMNS = getOrderedHymns(RAW.map(buildHymn));
 export function getHymn(id) { return HYMNS.find((h) => h.id === id); }
