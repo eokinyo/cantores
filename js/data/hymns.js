@@ -4,7 +4,7 @@
 const DUR = { q: 1, h: 2, e: 0.5, dq: 1.5, dh: 3, w: 4 };
 const TOKEN = /^([A-G]b?\d)\.?\((?:(q|h|e|dq|dh|w),)?([1-5])\)$/;
 
-function parseTokens(str) {
+export function parseTokens(str) {
   const out = [];
   for (const bar of str.split('|')) {
     const toks = bar.trim().split(/\s+/).filter(Boolean);

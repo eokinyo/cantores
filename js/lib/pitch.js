@@ -58,6 +58,59 @@ export function createStabilizer(holdMs = 70) {
   };
 }
 
+
+export const ONSET_MIN_GAP_MS = 160;
+export const ONSET_DIP_RATIO = 0.62;
+export const ONSET_RISE_RATIO = 1.45;
+
+/**
+ * Re-attack detector for repeated notes. A new onset is an amplitude rise after a dip,
+ * while the pitch stays the same. Pure, clock injected.
+ */
+export function createOnsetDetector({ minGapMs = ONSET_MIN_GAP_MS, dipRatio = ONSET_DIP_RATIO, riseRatio = ONSET_RISE_RATIO } = {}) {
+  let peak = 0;
+  let valley = Infinity;
+  let dipped = false;
+  let lastOnset = -Infinity;
+  return {
+    mark(now, level = 0) {
+      peak = level;
+      valley = level;
+      dipped = false;
+      lastOnset = now;
+    },
+    reset() {
+      peak = 0;
+      valley = Infinity;
+      dipped = false;
+    },
+    push(level, now) {
+      if (!(level > 0)) {
+        dipped = true;
+        valley = 0;
+        return false;
+      }
+      if (!dipped) {
+        if (peak > 0 && level <= peak * dipRatio) {
+          dipped = true;
+          valley = level;
+        } else {
+          peak = Math.max(peak, level);
+        }
+        return false;
+      }
+      valley = Math.min(valley, level);
+      if (valley > 0 && level >= valley * riseRatio && now - lastOnset >= minGapMs) {
+        dipped = false;
+        peak = level;
+        lastOnset = now;
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
 /** Start the microphone. Returns a stop() function. */
 export async function startMic({ onNoteDetected, onLevel = () => {}, gate = 0.012 } = {}) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
@@ -69,6 +122,8 @@ export async function startMic({ onNoteDetected, onLevel = () => {}, gate = 0.01
   src.connect(an);
   const buf = new Float32Array(an.fftSize);
   const stable = createStabilizer(70);
+  const onset = createOnsetDetector();
+  let heldMidi = null;
   let raf = 0, running = true;
   const tick = () => {
     if (!running) return;
@@ -80,8 +135,18 @@ export async function startMic({ onNoteDetected, onLevel = () => {}, gate = 0.01
       const r = yin(buf, ctx.sampleRate);
       if (r) ({ midi, cents } = freqToMidi(r.freq));
     }
-    const out = stable(midi, performance.now());
-    if (out != null) onNoteDetected(out, cents);
+    const now = performance.now();
+    const out = stable(midi, now);
+    if (midi == null) {
+      heldMidi = null;
+      onset.reset();
+    } else if (out != null) {
+      heldMidi = out;
+      onset.mark(now, level);
+      onNoteDetected(out, cents);
+    } else if (heldMidi != null && midi === heldMidi && onset.push(level, now)) {
+      onNoteDetected(heldMidi, cents);
+    }
     raf = requestAnimationFrame(tick);
   };
   tick();

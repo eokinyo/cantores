@@ -231,3 +231,16 @@ output { font-variant-numeric: tabular-nums; min-width: 3ch; color: var(--burgun
 @media (min-width: 1024px) {
   .practice { padding-top: 4px; }
 }
+
+.diagram-wrap { margin: 8px 0 14px; }
+.diagram { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.path-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 8px; }
+.path-step { width: 100%; text-align: left; display: flex; }
+.path-step .body { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; }
+.path-step .lt { flex: 1 1 auto; }
+.path-step .sub { flex: 0 0 auto; white-space: nowrap; }
+.path-step.current { border-color: var(--burgundy); }
+.path-section { margin: 0 0 16px; }
+.tick { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; }
+.lead { color: var(--ink2); }
+.foundation-lesson .row, .foundations .row { margin-top: 10px; }

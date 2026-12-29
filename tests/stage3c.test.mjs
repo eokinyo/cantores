@@ -210,9 +210,9 @@ test('PWA update banner posts SKIP_WAITING, reloads once on controllerchange, an
   assert.equal(ctrl2.dismissed, true);
 });
 
-test('SW cache version bumped to v1.1.0, handles SKIP_WAITING, and caches status.js', () => {
+test('SW cache version bumped to v1.2.0, handles SKIP_WAITING, and caches status.js', () => {
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.equal(sw.includes("const VERSION = 'cantores-v1.1.0';"), true);
+  assert.equal(sw.includes("const VERSION = 'cantores-v1.2.0';"), true);
   assert.equal(sw.includes('SKIP_WAITING'), true);
   assert.equal(sw.includes('./js/lib/status.js'), true);
   assert.equal(sw.includes('addAll(ASSETS)).then(() => self.skipWaiting())'), false);
