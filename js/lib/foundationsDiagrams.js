@@ -22,30 +22,59 @@ function line(x1, y1, x2, y2, stroke = INK, w = 3) {
   return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + stroke + '" stroke-width="' + w + '" stroke-linecap="round"/>';
 }
 
+
+const FIGURE = '#5B4636';
+const FURNITURE = '#CDBB9F';
+const GREY = '#8D8D8D';
+
+// A filled tapered limb or body along a smooth centre line.
+function limb(points, widths, fill) {
+  const n = points.length;
+  const samples = [];
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)], p1 = points[i], p2 = points[i + 1], p3 = points[Math.min(n - 1, i + 2)];
+    for (let k = 0; k < 8; k++) {
+      const t = k / 8, t2 = t * t, t3 = t2 * t;
+      const c = (a, b, c1, d) => 0.5 * ((2 * b) + (-a + c1) * t + (2 * a - 5 * b + 4 * c1 - d) * t2 + (-a + 3 * b - 3 * c1 + d) * t3);
+      samples.push([c(p0[0], p1[0], p2[0], p3[0]), c(p0[1], p1[1], p2[1], p3[1]), widths[i] + (widths[i + 1] - widths[i]) * t]);
+    }
+  }
+  samples.push([points[n - 1][0], points[n - 1][1], widths[n - 1]]);
+  const left = [], right = [];
+  samples.forEach((p, i) => {
+    const a = samples[Math.max(0, i - 1)], b = samples[Math.min(samples.length - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    left.push([p[0] + nx * p[2] / 2, p[1] + ny * p[2] / 2]);
+    right.push([p[0] - nx * p[2] / 2, p[1] - ny * p[2] / 2]);
+  });
+  // Build a filled ribbon with round caps; overlapping same-colour capsules merge visually.
+  let s = '';
+  const path = left.concat(right.reverse()).map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ') + 'Z';
+  s += '<path d="' + path + '" fill="' + fill + '"/>';
+  [samples[0], samples[samples.length - 1]].forEach((p) => {
+    s += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="' + (p[2] / 2).toFixed(1) + '" fill="' + fill + '"/>';
+  });
+  return s;
+}
+
 function bench() {
-  return svg('Side view of sitting at the piano, with the upper arm, elbow and a level forearm',
-    line(16, 196, 304, 196, LINE, 2)
-    + '<rect x="196" y="112" width="104" height="14" rx="2" fill="#fff" stroke="' + INK + '"/>'
-    + '<rect x="196" y="126" width="104" height="10" fill="#E7D3B0" stroke="' + INK + '"/>'
-    + '<rect x="214" y="136" width="12" height="60" fill="#E7D3B0" stroke="' + INK + '"/>'
-    + '<rect x="276" y="136" width="12" height="60" fill="#E7D3B0" stroke="' + INK + '"/>'
-    + text(250, 104, 'keys', 15)
-    + '<rect x="46" y="132" width="70" height="12" rx="3" fill="#EFE4D2" stroke="' + INK + '"/>'
-    + '<rect x="52" y="144" width="10" height="52" fill="#EFE4D2" stroke="' + INK + '"/>'
-    + '<rect x="100" y="144" width="10" height="52" fill="#EFE4D2" stroke="' + INK + '"/>'
-    + '<circle cx="86" cy="40" r="16" fill="' + SKIN + '" stroke="' + INK + '" stroke-width="2"/>'
-    + line(86, 56, 84, 130, INK, 4)
-    + line(84, 72, 78, 112, INK, 5)
-    + '<circle cx="78" cy="112" r="5" fill="' + BURG + '"/>'
-    + line(78, 112, 196, 112, BURG, 5)
-    + '<path d="M188 104 q14 -2 18 8" fill="none" stroke="' + BURG + '" stroke-width="4" stroke-linecap="round"/>'
-    + line(84, 130, 70, 168, INK, 4)
-    + line(70, 168, 104, 194, INK, 4)
-    + line(36, 112, 196, 112, SAGE, 1.5)
-    + text(128, 100, 'forearm level', 14, 'middle', SAGE)
-    + text(58, 118, 'elbow', 13, 'end', BURG)
-    + text(78, 214, 'bench', 15)
-    + text(250, 214, 'piano', 15), 228);
+  return svg('Side view of a seated player: the upper arm hangs down to the elbow at keyboard height, and the forearm runs level to the keys',
+    '<rect x="18" y="202" width="284" height="4" rx="2" fill="' + FURNITURE + '"/>'
+    + '<path d="M42 144 H112 V154 H42 Z M48 154 H58 V202 H48 Z M98 154 H108 V202 H98 Z" fill="' + FURNITURE + '"/>'
+    + '<path d="M214 58 H292 V202 H282 V114 H214 Z" fill="' + FURNITURE + '"/>'
+    + '<path d="M190 104 H292 V116 H190 Z" fill="#A98F70"/>'
+    + '<circle cx="88" cy="36" r="17" fill="' + FIGURE + '"/>'
+    + limb([[88, 62], [84, 98], [80, 136]], [30, 30, 34], FIGURE)
+    + limb([[80, 138], [112, 140], [140, 142]], [28, 24, 20], FIGURE)
+    + limb([[140, 142], [141, 170], [140, 192]], [20, 17, 13], FIGURE)
+    + limb([[140, 195], [166, 195]], [12, 10], FIGURE)
+    + limb([[88, 68], [91, 88], [99, 106]], [18, 16, 15], BURG)
+    + limb([[99, 106], [142, 105], [184, 104]], [15, 12, 10], BURG)
+    + limb([[184, 104], [196, 99], [204, 103]], [11, 9, 6], BURG)
+    + text(76, 224, 'bench', 15)
+    + text(250, 224, 'piano', 15)
+    + text(158, 82, 'level forearm', 15, 'middle', BURG), 234);
 }
 
 function posture() {
@@ -62,16 +91,15 @@ function posture() {
 }
 
 function hand() {
-  return svg('Side view of a curved hand, with rounded fingers and fingertips resting on a key',
-    '<rect x="36" y="150" width="248" height="16" rx="2" fill="#fff" stroke="' + INK + '"/>'
-    + '<rect x="150" y="150" width="70" height="16" fill="#F4D6DC" stroke="' + INK + '"/>'
-    + text(250, 186, 'key', 15)
-    + '<path d="M48 118 C70 108, 92 104, 112 112 C124 92, 150 78, 176 86 C196 92, 206 108, 200 124 C214 112, 232 118, 228 136 C224 148, 206 152, 188 150" fill="' + SKIN + '" stroke="' + INK + '" stroke-width="2.5"/>'
-    + '<path d="M150 96 C168 86, 188 92, 196 108 C202 122, 194 140, 176 146" fill="none" stroke="' + BURG + '" stroke-width="3"/>'
-    + '<path d="M112 112 C108 128, 118 146, 138 150" fill="none" stroke="' + INK + '" stroke-width="3"/>'
-    + text(168, 72, 'curved fingers', 15, 'middle', BURG)
-    + text(96, 186, 'wrist', 15)
-    + text(186, 142, '', 12), 204);
+  return svg('Side view of a curved hand: the forearm and back of the hand form an arch, the knuckles are highest, and the curved fingers rest on a key',
+    '<path d="M18 156 H302 V176 H18 Z" fill="' + FURNITURE + '"/>'
+    + '<path d="M218 156 H284 V176 H218 Z" fill="#A98F70"/>'
+    + '<path d="M20 101 C62 101 99 99 124 89 C153 76 174 51 205 50 C230 49 247 61 255 81 C262 100 259 126 249 151 C246 160 234 159 235 149 C240 128 239 110 231 98 C222 84 208 81 192 87 C173 95 157 111 139 119 C108 133 65 140 20 141 C12 141 12 101 20 101 Z" fill="' + FIGURE + '"/>'
+    + '<path d="M124 105 C146 103 164 113 181 127 C188 133 184 142 175 139 C155 133 136 128 118 126 Z" fill="' + FIGURE + '"/>'
+    + '<path d="M211 72 C229 77 239 93 238 113" fill="none" stroke="' + CREAM + '" stroke-width="2.5" stroke-linecap="round"/>'
+    + text(207, 34, 'knuckles', 15)
+    + text(60, 198, 'forearm', 15)
+    + text(251, 198, 'key', 15), 210);
 }
 
 function fingers() {
@@ -130,17 +158,20 @@ function position() {
 }
 
 function thumb() {
-  const arm = (x, wristY, handY, label, color) =>
-    '<path d="M' + x + ' 36 C' + (x + 8) + ' 70, ' + (x + 4) + ' ' + (wristY - 16) + ', ' + (x + 10) + ' ' + wristY + '" fill="none" stroke="' + INK + '" stroke-width="10" stroke-linecap="round"/>'
-    + '<path d="M' + (x + 10) + ' ' + wristY + ' C' + (x + 28) + ' ' + (wristY - 4) + ', ' + (x + 46) + ' ' + handY + ', ' + (x + 62) + ' ' + (handY + 6) + '" fill="none" stroke="' + color + '" stroke-width="8" stroke-linecap="round"/>'
-    + '<path d="M' + (x + 18) + ' ' + (wristY + 2) + ' C' + (x + 16) + ' ' + (wristY + 16) + ', ' + (x + 28) + ' ' + (wristY + 22) + ', ' + (x + 36) + ' ' + (wristY + 14) + '" fill="none" stroke="' + BURG + '" stroke-width="5" stroke-linecap="round"/>'
-    + '<rect x="' + (x + 48) + '" y="' + (handY + 10) + '" width="36" height="10" fill="#fff" stroke="' + INK + '"/>'
-    + text(x + 28, 214, label, 14, 'middle', color);
-  return svg('Side view of the arm, hand and wrist: level wrist, dropped wrist and raised wrist, with the side of the thumb on the key',
-    arm(18, 118, 112, 'level', SAGE)
-    + arm(118, 128, 146, 'dropped', LINE)
-    + arm(218, 132, 108, 'raised', LINE)
-    + text(160, 24, 'side of thumb', 15, 'middle', BURG), 228);
+  const panel = (y, offset, label, color) => {
+    const base = y + 57;
+    return '<rect x="8" y="' + (y + 4) + '" width="304" height="100" rx="10" fill="' + (color === GREY ? '#F3F1EE' : '#EAF2EC') + '"/>'
+      + text(20, y + 24, label, 15, 'start', color === GREY ? '#55504B' : SAGE)
+      + '<path d="M218 ' + (base + 17) + ' H294 V' + (base + 26) + ' H218 Z" fill="' + FURNITURE + '"/>'
+      + limb([
+        [38, base], [100, base], [151, base + offset], [202, base - 10 + offset * .55], [237, base - 5 + offset * .15], [254, base + 12]
+      ], [27, 22, 16, 25, 17, 9], color)
+      + '<line x1="20" y1="' + base + '" x2="300" y2="' + base + '" stroke="#4F4740" stroke-width="1.5" stroke-dasharray="5 4"/>';
+  };
+  return svg('Three side views of the forearm, wrist and hand: a level wrist, a dropped wrist below the level guide, and a raised wrist above it',
+    panel(0, 0, 'level', SAGE)
+    + panel(108, 20, 'dropped', GREY)
+    + panel(216, -19, 'raised', GREY), 324);
 }
 
 const DIAGRAMS = { bench, posture, hand, fingers, keys, position, thumb };

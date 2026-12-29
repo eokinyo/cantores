@@ -388,3 +388,38 @@ test('a beating sustained tone gives one detection, and repeated notes still giv
   }
   assert.deepEqual(feed(repeated), [60, 60, 60]);
 });
+
+
+test('Foundations practice keeps extra controls inside a collapsed More toggle', () => {
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const start = app.indexOf("el('details', {");
+  assert.ok(start >= 0);
+  const end = app.indexOf(": el('div', { class: 'practice-bar' }", start);
+  const more = app.slice(start, end);
+  assert.match(more, /open: Boolean\(pr\.moreOpen\)/);
+  assert.match(more, /'More'/);
+  assert.match(more, /tempoLadder, abLoopGroup/);
+  assert.doesNotMatch(app, /moreOpen: true/);
+  assert.match(app, /a === 'restart' \|\| a === 'play'/);
+});
+
+test('the bridge home row shows simplified only once', () => {
+  const bridge = PATH.find((s) => s.kind === 'bridge');
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const row = [bridge.title, ...(bridge.title.toLowerCase().includes(bridge.adaptation) ? [] : [bridge.adaptation])].join(' ');
+  assert.equal(row.toLowerCase().match(/simplified/g).length, 1);
+  assert.ok(app.includes("!step.title.toLowerCase().includes(step.adaptation)"));
+});
+
+test('redrawn diagrams retain accessible titles and descriptions and distinguish wrist positions', () => {
+  for (const name of ['hand', 'thumb', 'bench']) {
+    const diagram = renderDiagram(name);
+    assert.match(diagram, /<title>[^<]+<\/title>/);
+    assert.match(diagram, /<desc>[^<]+<\/desc>/);
+  }
+  const wrist = renderDiagram('thumb');
+  assert.equal((wrist.match(/stroke-dasharray/g) || []).length, 3);
+  for (const label of ['level', 'dropped', 'raised']) assert.ok(wrist.includes('>' + label + '<'));
+  assert.ok(wrist.includes('#2E6F4E'));
+  assert.ok(wrist.includes('#8D8D8D'));
+});

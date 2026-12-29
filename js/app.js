@@ -326,6 +326,18 @@ function buildPracticeView() {
       : el('button', { type: 'button', class: 'btn small', dataset: { action: 'restart' } }, 'Restart')
   );
 
+  let foundationNav = null;
+  let foundationMoreNav = null;
+  if (pr.foundationStep) {
+    const children = Array.from(navBtns.childNodes);
+    foundationNav = el('div', { class: 'row tight' });
+    foundationMoreNav = el('div', { class: 'row tight' });
+    children.forEach((ch) => {
+      const a = ch.dataset.action;
+      (a === 'restart' || a === 'play' ? foundationNav : foundationMoreNav).appendChild(ch);
+    });
+  }
+
   return el(
     'div',
     { class: 'practice' },
@@ -349,8 +361,16 @@ function buildPracticeView() {
         pr.foundationStep ? null : hymnSelect
       )
     ),
-    el('div', { class: 'controls' }, modeSeg, handSeg, navBtns),
-    el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup),
+    el('div', { class: 'controls' }, modeSeg, handSeg, pr.foundationStep ? foundationNav : navBtns),
+    pr.foundationStep
+      ? el('details', {
+          class: 'practice-more',
+          open: Boolean(pr.moreOpen),
+          onToggle: (e) => { pr.moreOpen = e.currentTarget.open; },
+        },
+          el('summary', { class: 'btn small' }, 'More'),
+          el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup, foundationMoreNav))
+      : el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup),
     el('div', { class: 'staff-wrap', id: 'staff' }),
     el('p', { class: 'latin' }, el('em', { id: 'latin-text' }, ph.latin)),
     el('p', { class: 'message', id: 'msg' }, message),
@@ -628,7 +648,7 @@ function buildFoundationsPath() {
           },
           el('span', { class: 'body' },
             el('span', { class: 'lt' }, step.title),
-            el('span', { class: 'sub' }, label + (step.adaptation ? ' · ' + step.adaptation : ''))
+            el('span', { class: 'sub' }, label + (step.adaptation && !step.title.toLowerCase().includes(step.adaptation) ? ' · ' + step.adaptation : ''))
           )
         ));
       }))
