@@ -50,22 +50,24 @@ function stem(x, y, up, beats, cls) {
 /**
  * opts: { hymn, phrase, current, hand, showNames, showFingers, loop }
  */
-export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames = true, showFingers = true, loop = false }, { continuation = false } = {}) {
+export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames = true, showFingers = true, loop = false }, { continuation = false, expanded = false } = {}) {
   const steps = phrase.steps;
   const { xs, width } = layoutX(steps);
   const hasLyrics = steps.some((s) => s.lyric);
-  const rhNameY = hasLyrics ? 106 : 118;
+  const gap = hasLyrics && expanded ? 20 : 0;
+  const rhNameY = hasLyrics ? (expanded ? 111 : 106) : 118;
+  const bass = (s) => gap ? '<g transform="translate(0 ' + gap + ')">' + s + '</g>' : s;
   const out = [];
-  out.push('<svg class="staff' + (hasLyrics ? ' has-lyrics' : '') + '" viewBox="0 0 ' + width + ' ' + STAFF_HEIGHT + '" data-min-width="' + Math.round(width * 0.72) + '" role="img" aria-label="' + esc(hymn.title + ', ' + phrase.latin) + '" xmlns="http://www.w3.org/2000/svg">');
-  for (const by of [40, 130]) for (let i = 0; i < 5; i++) out.push('<line class="line" x1="8" x2="' + (width - 4) + '" y1="' + (by + i * 10) + '" y2="' + (by + i * 10) + '"/>');
-  out.push('<line class="bar" x1="8" x2="8" y1="40" y2="170"/><line class="bar" x1="' + (width - 4) + '" x2="' + (width - 4) + '" y1="40" y2="170"/>');
-  out.push('<path class="clef" d="' + TREBLE_CLEF + '"/><path class="clef" d="' + BASS_CLEF + '"/><circle class="clef-dot" cx="15" cy="140" r="3.4"/><circle class="clef-dot" cx="39" cy="135" r="2"/><circle class="clef-dot" cx="39" cy="145" r="2"/>');
+  out.push('<svg class="staff' + (hasLyrics ? ' has-lyrics' : '') + '" viewBox="0 0 ' + width + ' ' + (STAFF_HEIGHT + gap) + '" data-min-width="' + Math.round(width * 0.72) + '" role="img" aria-label="' + esc(hymn.title + ', ' + phrase.latin) + '" xmlns="http://www.w3.org/2000/svg">');
+  for (const by of [40, 130 + gap]) for (let i = 0; i < 5; i++) out.push('<line class="line" x1="8" x2="' + (width - 4) + '" y1="' + (by + i * 10) + '" y2="' + (by + i * 10) + '"/>');
+  out.push('<line class="bar" x1="8" x2="8" y1="40" y2="' + (170 + gap) + '"/><line class="bar" x1="' + (width - 4) + '" x2="' + (width - 4) + '" y1="40" y2="' + (170 + gap) + '"/>');
+  out.push('<path class="clef" d="' + TREBLE_CLEF + '"/>' + bass('<path class="clef" d="' + BASS_CLEF + '"/><circle class="clef-dot" cx="15" cy="140" r="3.4"/><circle class="clef-dot" cx="39" cy="135" r="2"/><circle class="clef-dot" cx="39" cy="145" r="2"/>'));
   if (hymn.keySignature === -1) {
-    out.push('<text class="acc" x="46" y="' + (noteY('B4', 'treble') + 5) + '">\u266d</text><text class="acc" x="46" y="' + (noteY('B2', 'bass') + 5) + '">\u266d</text>');
+    out.push('<text class="acc" x="46" y="' + (noteY('B4', 'treble') + 5) + '">\u266d</text><text class="acc" x="46" y="' + (noteY('B2', 'bass') + 5 + gap) + '">\u266d</text>');
   }
   if (!continuation && hymn.meter && hymn.meter !== 'free') {
     const [a, b] = hymn.meter.split('/');
-    for (const top of [40, 130]) out.push('<text class="time" x="62" y="' + (top + 19) + '">' + a + '</text><text class="time" x="62" y="' + (top + 39) + '">' + b + '</text>');
+    for (const top of [40, 130 + gap]) out.push('<text class="time" x="62" y="' + (top + 19) + '">' + a + '</text><text class="time" x="62" y="' + (top + 39) + '">' + b + '</text>');
   }
   if (loop) {
     out.push('<path class="loop" d="M' + (xs[0] - 12) + ' 18v-8H' + (xs[xs.length - 1] + 12) + 'v8"/><text class="loop-label" x="' + (xs[0] - 8) + ' " y="8">loop</text>');
@@ -74,7 +76,7 @@ export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames 
     const x = xs[i];
     const state = i < current ? 'done' : i === current ? 'active' : 'todo';
     out.push('<g class="step ' + state + '" data-step="' + i + '">');
-    if (i === current) out.push('<rect class="cursor" x="' + (x - 15) + '" y="30" width="30" height="150" rx="6"/>');
+    if (i === current) out.push('<rect class="cursor" x="' + (x - 15) + '" y="30" width="30" height="' + (150 + gap) + '" rx="6"/>');
     if (s.rh) {
       const y = noteY(s.rh.note, 'treble');
       const dim = hand === 'lh' ? ' dim' : '';
@@ -84,21 +86,26 @@ export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames 
       if (showFingers) out.push('<text class="finger rh' + dim + '" x="' + x + '" y="24">' + s.rh.finger + '</text>');
       if (showNames) out.push('<text class="name' + dim + '" x="' + x + '" y="' + rhNameY + '">' + letterOf(s.rh.note) + '</text>');
     }
-    if (s.lyric) out.push('<text class="lyric" x="' + x + '" y="121">' + esc(s.lyric) + '</text>');
+    if (s.lyric) out.push('<text class="lyric" x="' + x + '" y="' + (121 + (gap ? 12 : 0)) + '">' + esc(s.lyric) + '</text>');
     if (s.lh) {
+      const lhStart = out.length;
       const y = noteY(s.lh.note, 'bass');
       const dim = hand === 'rh' ? ' dim' : '';
       ledgerLines(s.lh.note, 'bass').forEach((ly) => out.push('<line class="ledger" x1="' + (x - 10) + '" x2="' + (x + 10) + '" y1="' + ly + '" y2="' + ly + '"/>'));
       out.push(head(x, y, s.lh.beats, 'lh' + dim) + stem(x, y, diatonicIndex(s.lh.note) < 22, s.lh.beats, 'lh' + dim));
       if (showFingers) out.push('<text class="finger lh' + dim + '" x="' + x + '" y="197">' + s.lh.finger + '</text>');
       if (showNames) out.push('<text class="name' + dim + '" x="' + x + '" y="226">' + letterOf(s.lh.note) + '</text>');
+      if (gap) {
+        const lh = out.splice(lhStart);
+        out.push(bass(lh.join('')));
+      }
     }
     out.push('</g>');
     if (s.barAfter && i < steps.length - 1) {
       const bx = x + stepWidth(s.beats) / 2 + 4;
       out.push(hymn.meter === 'free'
-        ? '<line class="bar divisio" x1="' + bx + '" x2="' + bx + '" y1="40" y2="80"/><line class="bar divisio" x1="' + bx + '" x2="' + bx + '" y1="130" y2="170"/>'
-        : '<line class="bar" x1="' + bx + '" x2="' + bx + '" y1="40" y2="170"/>');
+        ? '<line class="bar divisio" x1="' + bx + '" x2="' + bx + '" y1="40" y2="80"/><line class="bar divisio" x1="' + bx + '" x2="' + bx + '" y1="' + (130 + gap) + '" y2="' + (170 + gap) + '"/>'
+        : '<line class="bar" x1="' + bx + '" x2="' + bx + '" y1="40" y2="' + (170 + gap) + '"/>');
     }
   });
   out.push('</svg>');
@@ -141,7 +148,7 @@ export function renderStaffSystems(opts, available) {
   const current = opts.current ?? 0;
   const common = Math.max(...systems.map(([a, b]) => layoutX(steps.slice(a, b)).width));
   const svg = systems.map(([a, b], index) => {
-    const r = renderStaff({ ...opts, phrase: { ...opts.phrase, steps: steps.slice(a, b) }, current: current < a ? -1 : current - a }, { continuation: index > 0 });
+    const r = renderStaff({ ...opts, phrase: { ...opts.phrase, steps: steps.slice(a, b) }, current: current < a ? -1 : current - a }, { continuation: index > 0, expanded: true });
     const full = common;
     let system = r.svg.replace(/data-step="(\d+)"/g, (_, i) => 'data-step="' + (Number(i) + a) + '"')
       .replace('viewBox="0 0 ' + r.width + ' ', 'data-system="' + index + '" viewBox="0 0 ' + full + ' ');

@@ -807,3 +807,70 @@ test('phone sheet music wraps every phrase into systems without losing notes', (
     }
   }
 });
+
+test('manual keyboard scrolling survives redraws until the target changes', () => {
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const dom = app.slice(app.indexOf('function hideEdgeKeys'), app.indexOf('function mountSvg'));
+  const api = new Function('window', 'keyboardWindow', dom + '; return { centerKeyboard, saveKeyboardView };')({ matchMedia: () => ({ matches: true }) }, keyboardWindow);
+  const owner = {};
+  function wrapper(width = 336) {
+    const midi = [60];
+    const svg = { style: {} };
+    const nodes = midi.map((m) => ({
+      dataset: { midi: String(m) },
+      classList: { contains: (c) => c === 'target-rh' },
+      getBoundingClientRect: () => ({ left: 0, right: 10 }),
+    }));
+    return {
+      clientWidth: width, scrollLeft: 0, dataset: {},
+      setTarget(m) { nodes[0].dataset.midi = String(m); },
+      getBoundingClientRect: () => ({ left: 0, right: width }),
+      addEventListener() {},
+      querySelector: (sel) => sel === '.keyboard' ? svg : null,
+      querySelectorAll: (sel) => sel === '.key.black' ? [] : nodes,
+    };
+  }
+  let wrap = wrapper();
+  api.centerKeyboard(wrap, 'rh', false, 60, owner);
+  const initial = wrap.scrollLeft;
+  wrap.scrollLeft = 0;
+  api.saveKeyboardView(wrap);
+  wrap = wrapper(); // a full redraw creates a new wrapper
+  api.centerKeyboard(wrap, 'rh', false, 60, owner);
+  assert.equal(wrap.scrollLeft, 0);
+
+  api.saveKeyboardView(wrap);
+  wrap.setTarget(74);
+  api.centerKeyboard(wrap, 'rh', false, 74, owner);
+  assert.notEqual(wrap.scrollLeft, 0);
+  assert.ok(initial > 0);
+
+  wrap.scrollLeft = 20;
+  api.saveKeyboardView(wrap);
+  api.centerKeyboard(wrap, 'rh', false, 74, {}); // opening another piece recentres
+  assert.notEqual(wrap.scrollLeft, 20);
+});
+
+test('phone lyric staffs have letters of at least 12 px and keep them separate from lyrics', () => {
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  const font = Number(css.match(/\.staff-systems \.staff\.has-lyrics \.name \{ font-size: ([\d.]+)px; \}/)[1]);
+  let checked = 0;
+  for (const available of [326, 365, 366]) {
+    for (const hymn of HYMNS) for (const phrase of hymn.phrases) {
+      const { svg } = renderStaffSystems({ hymn, phrase, showNames: true }, available);
+      for (const system of svg.split('</svg>').filter((s) => s.includes('has-lyrics'))) {
+        const width = Number(system.match(/viewBox="0 0 ([\d.]+)/)[1]);
+        assert.ok(font * available / width >= 12, hymn.id + ': letter size');
+        const lyrics = [...system.matchAll(/<text class="lyric" x="([\d.]+)" y="([\d.]+)">/g)];
+        const names = [...system.matchAll(/<text class="name[^"]*" x="([\d.]+)" y="([\d.]+)">/g)];
+        for (const ly of lyrics) for (const nm of names) {
+          if (Math.abs(Number(ly[1]) - Number(nm[1])) < 14) {
+            assert.ok(Math.abs(Number(ly[2]) - Number(nm[2])) >= 20, hymn.id + ': letter near lyric');
+          }
+        }
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 0);
+});

@@ -88,11 +88,21 @@ function isPhoneLayout() {
   return window.matchMedia('(max-width: 520px), (max-height: 500px) and (orientation: landscape)').matches;
 }
 
-function centerKeyboard(wrap, hand = 'rh', fitSpan = false, next = null) {
+// Remember the keyboard position across redraws, including redraws caused by touches.
+let keyboardView = null;
+
+function saveKeyboardView(wrap) {
+  if (wrap && keyboardView) {
+    keyboardView.scroll = wrap.scrollLeft;
+  }
+}
+
+function centerKeyboard(wrap, hand = 'rh', fitSpan = false, next = null, owner = null) {
   if (!wrap) return;
   const svg = wrap.querySelector('.keyboard');
   if (!svg) return;
   if (!isPhoneLayout()) {
+    keyboardView = null;
     svg.style.width = '';
     wrap.scrollLeft = 0;
     for (const key of wrap.querySelectorAll('.key.black')) key.style.visibility = '';
@@ -103,7 +113,13 @@ function centerKeyboard(wrap, hand = 'rh', fitSpan = false, next = null) {
   const focus = next ?? (preferred ? Number(preferred.dataset.midi) : null);
   const w = keyboardWindow({ available: wrap.clientWidth, targets: targets.map((t) => Number(t.dataset.midi)), next: focus });
   svg.style.width = (100 * w.total / w.count) + '%';
-  wrap.scrollLeft = w.start * wrap.clientWidth / w.count;
+  const signature = JSON.stringify([targets.map((t) => Number(t.dataset.midi)), focus, hand, wrap.clientWidth]);
+  if (keyboardView && keyboardView.owner === owner && keyboardView.signature === signature) {
+    wrap.scrollLeft = keyboardView.scroll;
+  } else {
+    wrap.scrollLeft = w.start * wrap.clientWidth / w.count;
+  }
+  keyboardView = { owner, signature, scroll: wrap.scrollLeft };
   hideEdgeKeys(wrap);
   if (!wrap.dataset.edgeListening) {
     wrap.dataset.edgeListening = '1';
@@ -902,8 +918,10 @@ function refreshPractice() {
       }
     }
   }
-  mountSvg($('#kb'), renderKeyboard({ targets: currentTargets(), pressed: state.pressed, showNames: p.showNames, showFingers: p.showFingers }));
-  centerKeyboard($('#kb'), trainer.hand, Boolean(state.practice.foundationStep), trainer.required.find((n) => !trainer.matched.has(n)) ?? null);
+  const kb = $('#kb');
+  if (kb && kb.querySelector('.keyboard')) saveKeyboardView(kb);
+  mountSvg(kb, renderKeyboard({ targets: currentTargets(), pressed: state.pressed, showNames: p.showNames, showFingers: p.showFingers }));
+  centerKeyboard(kb, trainer.hand, Boolean(state.practice.foundationStep), trainer.required.find((n) => !trainer.matched.has(n)) ?? null, state.practice);
   const msgEl = $('#msg');
   if (msgEl) {
     const shift = currentShiftPrompt();
@@ -1095,18 +1113,20 @@ function render() {
   document.body.classList.toggle('in-practice', inPractice);
   renderStatusStrip();
   if (inPractice) {
+    saveKeyboardView(main.querySelector('#kb'));
     main.replaceChildren(buildPracticeView());
     refreshPractice();
     return;
   }
   if (state.tab === 'foundations') {
     if (state.foundationId && getStage0(state.foundationId)) {
+      saveKeyboardView(main.querySelector('#kb'));
       const view = buildFoundationLesson(state.foundationId);
       main.replaceChildren(view);
       mountSvg(view.querySelector('#diagram'), renderDiagram(getStage0(state.foundationId).diagram));
       if (view.querySelector('#kb')) {
         mountSvg(view.querySelector('#kb'), renderKeyboard({ targets: lessonTargets(), pressed: state.pressed, showNames: true, showFingers: true }));
-        centerKeyboard(view.querySelector('#kb'));
+        centerKeyboard(view.querySelector('#kb'), 'rh', false, null, state.lessonCheck);
       }
       return;
     }
@@ -1356,7 +1376,11 @@ window.addEventListener('resize', () => {
   if (size === lastLayoutSize) return;
   lastLayoutSize = size;
   if (state.tab === 'practice' && state.practice) refreshPractice();
-  else if (state.foundationId && document.querySelector('.foundation-lesson #kb')) centerKeyboard(document.querySelector('.foundation-lesson #kb'));
+  else if (state.foundationId && document.querySelector('.foundation-lesson #kb')) {
+    const kb = document.querySelector('.foundation-lesson #kb');
+    saveKeyboardView(kb);
+    centerKeyboard(kb, 'rh', false, null, state.lessonCheck);
+  }
 });
 window.addEventListener('online', () => { state.online = true; renderStatusStrip(); });
 window.addEventListener('offline', () => { state.online = false; renderStatusStrip(); });
