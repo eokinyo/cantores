@@ -30,6 +30,12 @@ No account, no server, no tracking. Progress (daily minutes, streak, completed l
 
 Chant melodies are given in a simple quarter note pulse for beginners. Left hand parts are gentle bass or drone notes added for practice.
 
+## Foundations
+
+Until the Foundations path is complete, the app opens on Foundations. It has seven short Stage 0 lessons, seven public domain starter pieces (right hand, left hand, then hands together), and a simplified right hand O Sanctissima before the existing hymns.
+
+Starter piece sources: Hot Cross Buns, https://en.wikipedia.org/wiki/Hot_cross_buns; Mary Had a Little Lamb, https://en.wikipedia.org/wiki/Mary_Had_a_Little_Lamb_%28song%29; Au clair de la lune, https://en.wikipedia.org/wiki/Au_Clair_de_la_Lune; Lightly Row, https://en.wikipedia.org/wiki/H%C3%A4nschen_klein; Ode to Joy, https://imslp.org/wiki/Symphony_No.9,_Op.125_(Beethoven,_Ludwig_van); Twinkle, Twinkle, Little Star, https://en.wikipedia.org/wiki/Twinkle,_Twinkle,_Little_Star; Amazing Grace, https://hymnary.org/tune/new_britain.
+
 ## Development
 
 Plain ES modules, no build step and no runtime dependencies.

@@ -1,3 +1,4 @@
+import { sanitizeFoundations, emptyFoundations } from './foundations.js';
 // localStorage progress: daily minutes, completed lessons, accuracy, active hymn, weak bars, per-hymn settings, JSON backup/import.
 export const KEY = 'cantores_v1';
 export const ACTIVE_HYMN_KEY = 'cantores_active_hymn_v1';
@@ -41,6 +42,7 @@ export function createProgress(storage = globalThis.localStorage, now = () => Da
     const storedActive = (() => {
       try { return storage.getItem(ACTIVE_HYMN_KEY); } catch { return null; }
     })();
+    out.foundations = sanitizeFoundations(out.foundations);
     out.activeHymnId = typeof storedActive === 'string' && storedActive.trim()
       ? storedActive.trim()
       : (typeof out.activeHymnId === 'string' && out.activeHymnId.trim() ? out.activeHymnId.trim() : DEFAULT_ACTIVE_HYMN);
@@ -153,6 +155,7 @@ export function createProgress(storage = globalThis.localStorage, now = () => Da
           prefs: { ...data.prefs },
           weakBars: structuredClone ? structuredClone(data.weakBars) : JSON.parse(JSON.stringify(data.weakBars)),
           hymnSettings: structuredClone ? structuredClone(data.hymnSettings) : JSON.parse(JSON.stringify(data.hymnSettings)),
+          foundations: structuredClone ? structuredClone(data.foundations) : JSON.parse(JSON.stringify(data.foundations)),
         },
       };
     },
@@ -245,6 +248,7 @@ export function createProgress(storage = globalThis.localStorage, now = () => Da
         prefs: incoming.prefs || {},
         weakBars: cleanWeak,
         hymnSettings: cleanSettings,
+        foundations: incoming.foundations,
         activeHymnId: safeActive,
       });
       data.activeHymnId = safeActive;
@@ -257,6 +261,11 @@ export function createProgress(storage = globalThis.localStorage, now = () => Da
         hymnsTracked: Object.keys(data.weakBars).length + Object.keys(data.accuracy).length,
       };
     },
+    foundations() { return data.foundations; },
+    setFoundations(next) {
+      data.foundations = sanitizeFoundations(next);
+      save();
+    },
     reset() {
       data = normalize({
         days: {},
@@ -266,6 +275,7 @@ export function createProgress(storage = globalThis.localStorage, now = () => Da
         prefs: { ...DEFAULT_PREFS },
         weakBars: {},
         hymnSettings: {},
+        foundations: emptyFoundations(),
         activeHymnId: DEFAULT_ACTIVE_HYMN,
       });
       try { storage.removeItem(ACTIVE_HYMN_KEY); } catch { /* ignore */ }

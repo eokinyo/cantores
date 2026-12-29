@@ -1,5 +1,5 @@
 // Versioned offline cache: precache the app shell, cache-first, explicit SKIP_WAITING for calm 1-tap refresh.
-const VERSION = 'cantores-v1.1.0';
+const VERSION = 'cantores-v1.2.0';
 const ASSETS = [
   './',
   './index.html',
@@ -19,6 +19,9 @@ const ASSETS = [
   './js/lib/progress.js',
   './js/lib/notes.js',
   './js/lib/status.js',
+  './js/data/foundations.js',
+  './js/lib/foundations.js',
+  './js/lib/foundationsDiagrams.js',
 ];
 
 self.addEventListener('install', (e) => {

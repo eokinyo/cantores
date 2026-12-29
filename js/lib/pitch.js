@@ -58,6 +58,85 @@ export function createStabilizer(holdMs = 70) {
   };
 }
 
+
+export const ONSET_MIN_GAP_MS = 140;
+export const ONSET_RISE_DB = 6;
+export const ONSET_RISE_RATIO = Math.pow(10, ONSET_RISE_DB / 20);
+export const ONSET_WINDOW_MS = 46;
+export const ENVELOPE_SAMPLES = 2048;
+
+/** RMS of the newest samples only, so an attack is not averaged away by the long analyser window. */
+export function shortRms(buf, window = ENVELOPE_SAMPLES) {
+  const start = Math.max(0, buf.length - window);
+  let sum = 0;
+  for (let i = start; i < buf.length; i++) sum += buf[i] * buf[i];
+  return Math.sqrt(sum / (buf.length - start));
+}
+
+/**
+ * Re-attack detector on a short envelope. An onset is a rise of at least 6 dB
+ * within about 50 ms after a dip, and not sooner than the refractory gap.
+ */
+export function createOnsetDetector({ minGapMs = ONSET_MIN_GAP_MS, riseRatio = ONSET_RISE_RATIO, windowMs = ONSET_WINDOW_MS } = {}) {
+  const hist = [];
+  let lastOnset = -Infinity;
+  let peak = 0;
+  return {
+    mark(now, level = 0) { lastOnset = now; peak = level; },
+    reset() { hist.length = 0; peak = 0; },
+    push(level, now) {
+      hist.push({ level, now });
+      while (hist.length && now - hist[0].now > windowMs + 40) hist.shift();
+      if (level > peak) peak = level;
+      if (now - lastOnset < minGapMs) return false;
+      let min = level;
+      let minAt = now;
+      for (const h of hist) {
+        if (h.now < now && now - h.now <= windowMs && h.level <= min) {
+          min = h.level;
+          minAt = h.now;
+        }
+      }
+      if (minAt === now) return false;
+      const rose = min <= 1e-4 ? level >= 0.01 : level >= min * riseRatio;
+      // A beating null climbs slowly and stays well below the note's peak.
+      const strong = peak <= 0 || level >= peak * 0.55;
+      if (rose && strong) {
+        lastOnset = now;
+        peak = level;
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
+/** Turns microphone frames into note events, including repeated notes of the same pitch. */
+export function createMicTracker({ gate = 0.012 } = {}) {
+  const stable = createStabilizer(70);
+  const onset = createOnsetDetector();
+  let held = null;
+  let pendingAt = null;
+  return (midi, level, now) => {
+    const pitched = level > gate ? midi : null;
+    const out = stable(pitched, now);
+    if (onset.push(level, now)) pendingAt = now;
+    if (pendingAt != null && now - pendingAt > 180) pendingAt = null;
+    if (out != null && out !== held) {
+      held = out;
+      pendingAt = null;
+      onset.mark(now, level);
+      return out;
+    }
+    if (held != null && pendingAt != null && pitched === held) {
+      pendingAt = null;
+      onset.mark(now, level);
+      return held;
+    }
+    return null;
+  };
+}
+
 /** Start the microphone. Returns a stop() function. */
 export async function startMic({ onNoteDetected, onLevel = () => {}, gate = 0.012 } = {}) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
@@ -68,20 +147,20 @@ export async function startMic({ onNoteDetected, onLevel = () => {}, gate = 0.01
   an.fftSize = 4096;
   src.connect(an);
   const buf = new Float32Array(an.fftSize);
-  const stable = createStabilizer(70);
+  const track = createMicTracker({ gate });
   let raf = 0, running = true;
   const tick = () => {
     if (!running) return;
     an.getFloatTimeDomainData(buf);
-    const level = rms(buf);
+    const level = shortRms(buf);
     onLevel(level);
     let midi = null, cents = 0;
-    if (level > gate) {
+    if (rms(buf) > gate) {
       const r = yin(buf, ctx.sampleRate);
       if (r) ({ midi, cents } = freqToMidi(r.freq));
     }
-    const out = stable(midi, performance.now());
-    if (out != null) onNoteDetected(out, cents);
+    const note = track(midi, level, performance.now());
+    if (note != null) onNoteDetected(note, cents);
     raf = requestAnimationFrame(tick);
   };
   tick();

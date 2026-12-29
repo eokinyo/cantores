@@ -231,3 +231,27 @@ output { font-variant-numeric: tabular-nums; min-width: 3ch; color: var(--burgun
 @media (min-width: 1024px) {
   .practice { padding-top: 4px; }
 }
+
+.diagram-wrap { margin: 8px 0 14px; }
+.diagram { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.path-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 8px; }
+.path-step { width: 100%; text-align: left; display: flex; }
+.path-step .body { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; }
+.path-step .lt { flex: 1 1 auto; }
+.path-step .sub { flex: 0 0 auto; white-space: nowrap; }
+.path-step.current { border-color: var(--burgundy); }
+.path-section { margin: 0 0 16px; }
+.tick { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; }
+.lead { color: var(--ink2); }
+.foundation-lesson .row, .foundations .row { margin-top: 10px; }
+.piece-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; margin: 0; }
+.piece-row .lt { min-width: 0; flex: 1 1 140px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; justify-content: flex-end; max-width: 100%; }
+.chip.shared-hands, .shared-hands { white-space: normal; }
+.chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 10px; min-height: 36px; }
+.chip.current { border-color: var(--burgundy); }
+.chip.done { color: var(--sage); }
+
+.practice-more > summary { display: inline-block; list-style: none; cursor: pointer; }
+.practice-more > summary::-webkit-details-marker { display: none; }
+.practice-more[open] > .practice-bar { margin-top: 8px; }

@@ -10,6 +10,14 @@ import { Trainer, TEMPO_LADDER, findWeakBarRange, requiredNotes } from './lib/tr
 import { createProgress, dayKey } from './lib/progress.js';
 import { getStatusPillState, createUpdateBannerController } from './lib/status.js';
 import { noteToMidi } from './lib/notes.js';
+import { PATH, PATH_IDS, PIECES, getPathStep, getStage0, variantFor } from './data/foundations.js';
+import { renderDiagram } from './lib/foundationsDiagrams.js';
+import {
+  statusOf, isUnlocked, nextStep, trackComplete, canFinishEarly, startingScreen,
+  markStep, pieceRunCompletes, createNoteCheck,
+  createRunProgress, noteRunEvent, noteRunAdvance, runIsComplete, phraseStartsOf, recoverRunAtStart,
+  stretchHintText, shiftPromptText,
+} from './lib/foundations.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const VALID_HYMN_IDS = HYMNS.map((h) => h.id);
@@ -28,6 +36,10 @@ const state = {
   stepShownAt: Date.now(),
   setupNotice: null,
   confirmReset: false,
+  foundationId: null,
+  lessonCheck: null,
+  shiftAck: null,
+  confirmFinish: false,
 };
 
 const handLabel = (h) => ({ rh: 'Right hand', lh: 'Left hand', both: 'Hands together' }[h] || 'Right hand');
@@ -211,13 +223,16 @@ function buildPracticeView() {
     el('button', { type: 'button', class: 'seg-b', dataset: { mode: 'listen' }, 'aria-pressed': String(trainer.mode === 'listen') }, 'Listen')
   );
 
-  const handSeg = el(
-    'div',
-    { class: 'seg', role: 'group', 'aria-label': 'Hands' },
-    el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'rh' }, 'aria-pressed': String(trainer.hand === 'rh') }, 'RH'),
-    el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'lh' }, 'aria-pressed': String(trainer.hand === 'lh') }, 'LH'),
-    el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'both' }, 'aria-pressed': String(trainer.hand === 'both') }, 'Both')
-  );
+  const sharedHands = Boolean(pr.foundationStep && hymn.kind === 'shared');
+  const handSeg = sharedHands
+    ? el('span', { class: 'chip shared-hands' }, 'Both hands share the melody')
+    : el(
+      'div',
+      { class: 'seg', role: 'group', 'aria-label': 'Hands' },
+      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'rh' }, 'aria-pressed': String(trainer.hand === 'rh') }, 'RH'),
+      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'lh' }, 'aria-pressed': String(trainer.hand === 'lh') }, 'LH'),
+      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'both' }, 'aria-pressed': String(trainer.hand === 'both') }, 'Both')
+    );
 
   const tempoLadder = el(
     'div',
@@ -314,6 +329,18 @@ function buildPracticeView() {
       : el('button', { type: 'button', class: 'btn small', dataset: { action: 'restart' } }, 'Restart')
   );
 
+  let foundationNav = null;
+  let foundationMoreNav = null;
+  if (pr.foundationStep) {
+    const children = Array.from(navBtns.childNodes);
+    foundationNav = el('div', { class: 'row tight' });
+    foundationMoreNav = el('div', { class: 'row tight' });
+    children.forEach((ch) => {
+      const a = ch.dataset.action;
+      (a === 'restart' || a === 'play' ? foundationNav : foundationMoreNav).appendChild(ch);
+    });
+  }
+
   return el(
     'div',
     { class: 'practice' },
@@ -323,7 +350,7 @@ function buildPracticeView() {
       el(
         'div',
         { class: 'ptitle' },
-        el('span', { class: 'hymn-title' }, hymn.title),
+        el('span', { class: 'hymn-title' }, hymn.title + (hymn.adaptation ? ' · ' + hymn.adaptation : '')),
         el(
           'span',
           { class: 'sub', id: 'practice-sub' },
@@ -334,14 +361,30 @@ function buildPracticeView() {
         'div',
         { class: 'hymn-switcher' },
         el('span', { class: 'bar-chip', id: 'bar-chip' }, 'Bar ' + trainer.currentBarNumber + ' of ' + trainer.totalBars),
-        hymnSelect
+        pr.foundationStep ? null : hymnSelect
       )
     ),
-    el('div', { class: 'controls' }, modeSeg, handSeg, navBtns),
-    el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup),
+    el('div', { class: 'controls' }, modeSeg, handSeg, pr.foundationStep ? foundationNav : navBtns),
+    pr.foundationStep
+      ? el('details', {
+          class: 'practice-more',
+          open: Boolean(pr.moreOpen),
+          onToggle: (e) => { pr.moreOpen = e.currentTarget.open; },
+        },
+          el('summary', { class: 'btn small' }, 'More'),
+          el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup, foundationMoreNav))
+      : el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup),
     el('div', { class: 'staff-wrap', id: 'staff' }),
     el('p', { class: 'latin' }, el('em', { id: 'latin-text' }, ph.latin)),
     el('p', { class: 'message', id: 'msg' }, message),
+    pr.foundationStep ? el(
+      'div',
+      { class: 'row' },
+      currentShiftPrompt() ? el('button', { type: 'button', class: 'btn primary', dataset: { action: 'shift-ready' } }, 'Ready') : null,
+      el('button', { type: 'button', class: 'btn small', dataset: { action: 'foundations-home' } }, 'Back to Foundations'),
+      el('button', { type: 'button', class: 'btn small', dataset: { action: 'skip-step' } }, 'Skip this step'),
+      pr.completedNow ? el('button', { type: 'button', class: 'btn primary', dataset: { action: 'next-step' } }, 'Next step') : null
+    ) : null,
     el('div', { class: 'kb-wrap', id: 'kb' })
   );
 }
@@ -388,6 +431,8 @@ function buildLessonsView() {
     'div',
     null,
     el('h1', { class: 'page-title' }, 'Lessons'),
+    el('button', { type: 'button', class: 'btn primary', dataset: { action: 'foundations-home' } }, 'Foundations'),
+    el('p', { class: 'sub' }, 'The beginner path, from sitting at the piano to the hymns.'),
     el(
       'ol',
       { class: 'lesson-list' },
@@ -539,6 +584,226 @@ function buildSetupView() {
   );
 }
 
+
+function foundationsState() { return progress.foundations(); }
+
+function stepStatusLabel(id) {
+  const st = statusOf(foundationsState(), id);
+  if (st === 'done') return 'Done';
+  if (st === 'skipped') return 'Skipped';
+  if (isUnlocked(foundationsState(), id)) return 'Next';
+  return 'Later';
+}
+
+function buildFoundationsPath() {
+  const f = foundationsState();
+  const next = nextStep(f);
+  const sections = [];
+  for (const step of PATH) {
+    let sec = sections.find((x) => x.name === step.section);
+    if (!sec) { sec = { name: step.section, steps: [] }; sections.push(sec); }
+    sec.steps.push(step);
+  }
+  const goal = getOrderedHymns();
+  return el(
+    'div',
+    { class: 'foundations' },
+    el('h1', { class: 'page-title' }, 'Foundations'),
+    el('p', { class: 'lead' }, 'Short steps for a first start at the piano. The hymns are the goal at the end.'),
+    next
+      ? el('button', { type: 'button', class: 'btn primary', dataset: { foundation: next.id } }, 'Continue')
+      : null,
+    canFinishEarly(f)
+      ? (state.confirmFinish
+        ? el('div', { class: 'row' },
+            el('span', { class: 'sub' }, 'Go to the hymns now? Skipped steps stay open in this list.'),
+            el('button', { type: 'button', class: 'btn primary', dataset: { action: 'finish-foundations' } }, 'Finish Foundations and go to hymns'),
+            el('button', { type: 'button', class: 'btn', dataset: { action: 'cancel-finish' } }, 'Not now'))
+        : el('button', { type: 'button', class: 'btn', dataset: { action: 'ask-finish' } }, 'Finish Foundations and go to hymns'))
+      : null,
+    sections.map((sec) => el(
+      'section',
+      { class: 'path-section' },
+      el('h2', null, sec.name),
+      sec.name === 'Starter pieces'
+        ? el('ol', { class: 'path-list' }, PIECES.map((piece) => el('li', { class: 'card piece-row' },
+            el('span', { class: 'lt' }, piece.title + (piece.adaptation ? ' · ' + piece.adaptation : '')),
+            el('div', { class: 'chips' }, (piece.shared ? ['shared'] : ['rh', 'lh', 'both']).map((hand) => {
+              const id = piece.id + '_' + hand;
+              const st = statusOf(f, id);
+              const chip = hand === 'shared' ? 'Both hands share the melody' : hand === 'rh' ? 'RH' : hand === 'lh' ? 'LH' : 'Both';
+              return el('button', {
+                type: 'button',
+                class: 'chip' + (st === 'done' ? ' done' : '') + (next && next.id === id ? ' current' : ''),
+                dataset: { foundation: id },
+                'aria-label': chip + (st === 'skipped' ? ', skipped' : st === 'done' ? ', done' : ''),
+              }, chip + (st === 'done' ? ' ✓' : st === 'skipped' ? ' –' : ''));
+            }))
+          )))
+        : el('ol', { class: 'path-list' }, sec.steps.map((step) => {
+        const st = statusOf(f, step.id);
+        const label = stepStatusLabel(step.id);
+        return el('li', null, el(
+          'button',
+          {
+            type: 'button',
+            class: 'card path-step' + (st === 'done' ? ' done' : '') + (next && next.id === step.id ? ' current' : ''),
+            dataset: { foundation: step.id },
+          },
+          el('span', { class: 'body' },
+            el('span', { class: 'lt' }, step.title),
+            el('span', { class: 'sub' }, label + (step.adaptation && !step.title.toLowerCase().includes(step.adaptation) ? ' · ' + step.adaptation : ''))
+          )
+        ));
+      }))
+    )),
+    el(
+      'section',
+      { class: 'path-section goal' },
+      el('h2', null, 'Your goal'),
+      el('p', { class: 'sub' }, 'The hymns come after this path. You can open any of them now.'),
+      el('div', { class: 'grid' }, goal.map((h) => el(
+        'button',
+        { type: 'button', class: 'card hymn-card', dataset: { hymn: h.id } },
+        el('span', { class: 'hymn-title' }, h.title),
+        el('span', { class: 'sub' }, h.subtitle || '')
+      )))
+    )
+  );
+}
+
+function buildFoundationLesson(id) {
+  const lesson = getStage0(id);
+  const check = lesson.check;
+  const lc = state.lessonCheck;
+  const diagramHost = el('div', { class: 'diagram-wrap', id: 'diagram' });
+  const ticks = check.type === 'self'
+    ? check.items
+    : (check.confirmFingers ? [check.confirmText] : []);
+  const tickNodes = ticks.map((label, i) => el(
+    'label',
+    { class: 'tick' },
+    el('input', {
+      type: 'checkbox',
+      checked: Boolean(lc && lc.ticks[i]),
+      onChange: (e) => { if (state.lessonCheck) { state.lessonCheck.ticks[i] = e.target.checked; render(); } },
+    }),
+    el('span', null, label)
+  ));
+  let noteStatus = null;
+  if (check.type === 'notes' && lc) {
+    const part = check.parts[lc.part];
+    noteStatus = el('p', { class: 'message', id: 'check-msg' }, lc.message || (
+      part ? 'Play ' + part.sequence.join(' ') + ' with the ' + (part.hand === 'lh' ? 'left' : 'right') + ' hand.' : 'Notes done.'
+    ));
+  }
+  const notesDone = check.type !== 'notes' || (lc && lc.notesDone);
+  const ticksDone = ticks.every((_, i) => lc && lc.ticks[i]);
+  const canDone = notesDone && ticksDone;
+  return el(
+    'div',
+    { class: 'foundation-lesson' },
+    el('button', { type: 'button', class: 'btn small', dataset: { action: 'foundations-home' } }, 'Back to Foundations'),
+    el('h1', { class: 'page-title' }, lesson.title),
+    el('p', null, lesson.idea),
+    el('p', { class: 'sub' }, 'About ' + lesson.minutes + ' minutes'),
+    diagramHost,
+    el('h2', null, 'Check yourself'),
+    noteStatus,
+    check.type === 'notes' ? el('p', { class: 'hint' }, 'Connect your piano or mic in Setup, or tap the keys below.') : null,
+    check.type === 'notes' ? el('div', { class: 'row' },
+      el('button', { type: 'button', class: 'btn small', dataset: { action: 'midi' } }, 'Connect USB piano'),
+      el('button', { type: 'button', class: 'btn small', dataset: { action: 'mic' } }, state.mic ? 'Stop microphone' : 'Use microphone')
+    ) : null,
+    state.setupNotice && state.setupNotice.tone === 'err' ? el('p', { class: 'inline-notice err', role: 'status' }, state.setupNotice.text) : null,
+    check.type === 'notes' ? el('div', { class: 'kb-wrap', id: 'kb' }) : null,
+    tickNodes,
+    el('div', { class: 'row' },
+      el('button', { type: 'button', class: 'btn primary', dataset: { action: 'lesson-done' }, disabled: !canDone }, 'Mark done'),
+      el('button', { type: 'button', class: 'btn', dataset: { action: 'skip-step' } }, 'Skip this step'),
+      lc && lc.marked ? el('button', { type: 'button', class: 'btn primary', dataset: { action: 'next-step' } }, 'Next step') : null
+    )
+  );
+}
+
+function openFoundationsHome() {
+  stopPlayback();
+  state.tab = 'foundations';
+  state.practice = null;
+  state.foundationId = null;
+  state.lessonCheck = null;
+  updateTabAria();
+  render();
+}
+
+function openFoundationStep(id) {
+  const step = getPathStep(id);
+  if (!step) return openFoundationsHome();
+  if (step.kind === 'lesson') {
+    state.tab = 'foundations';
+    state.practice = null;
+    state.foundationId = id;
+    state.lessonCheck = { part: 0, ticks: [], notesDone: step.lesson.check.type !== 'notes', message: '', checkers: [] };
+    if (step.lesson.check.type === 'notes') {
+      state.lessonCheck.checkers = step.lesson.check.parts.map((part) => createNoteCheck(part.sequence));
+    }
+    updateTabAria();
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  openFoundationPiece(step);
+}
+
+function openFoundationPiece(step) {
+  initAudio();
+  stopPlayback();
+  const hymn = variantFor(step);
+  const trainer = new Trainer(hymn, { mode: 'wait', hand: step.hand, tempo: 0.7 });
+  const span = phraseStartsOf(hymn);
+  state.tab = 'practice';
+  state.foundationId = step.id;
+  state.shiftAck = null;
+  state.practice = {
+    hymn,
+    trainer,
+    lesson: null,
+    foundationStep: step,
+    run: createRunProgress(span.total),
+    phraseStarts: span.starts,
+    completedNow: false,
+    barA: 1,
+    barB: Math.min(2, trainer.totalBars),
+    startedAt: Date.now(),
+    message: 'Play the highlighted key. The music waits for you.',
+  };
+  state.lastActivity = Date.now();
+  state.stepShownAt = Date.now();
+  updateTabAria();
+  render();
+  window.scrollTo(0, 0);
+}
+
+function currentShiftPrompt() {
+  const pr = state.practice;
+  if (!pr || !pr.foundationStep || pr.foundationStep.kind !== 'bridge' || pr.trainer.done) return null;
+  const ph = pr.trainer.phrase;
+  const shifts = ph.shifts || [];
+  const hit = shifts.find((sh) => sh.step === pr.trainer.step);
+  if (!hit) return null;
+  const key = pr.trainer.phraseIndex + ':' + pr.trainer.step;
+  if (state.shiftAck === key) return null;
+  return { key, text: shiftPromptText(hit.position) };
+}
+
+function stretchHint() {
+  const pr = state.practice;
+  if (!pr || pr.trainer.done) return null;
+  const st = pr.trainer.currentStep;
+  if (st && st.stretch) return stretchHintText(pr.trainer.hand);
+  return null;
+}
+
 // ---------- Practice rendering & interaction ----------
 function currentTargets() {
   const t = state.practice.trainer;
@@ -569,7 +834,11 @@ function refreshPractice() {
   }
   mountSvg($('#kb'), renderKeyboard({ targets: currentTargets(), pressed: state.pressed, showNames: p.showNames, showFingers: p.showFingers }));
   const msgEl = $('#msg');
-  if (msgEl) msgEl.textContent = state.practice.message;
+  if (msgEl) {
+    const shift = currentShiftPrompt();
+    const stretch = stretchHint();
+    msgEl.textContent = shift ? shift.text : (stretch ? stretch + ' ' + state.practice.message : state.practice.message);
+  }
   const sub = $('#practice-sub');
   if (sub) sub.textContent = (state.practice.lesson ? 'Lesson ' + state.practice.lesson.id + ' · ' : '') + ph.label + ' of ' + hymn.phrases.length;
   const lat = $('#latin-text');
@@ -588,11 +857,48 @@ function flash(midi, kind) {
   }, 350);
 }
 
+function handleLessonNote(midi) {
+  const lesson = getStage0(state.foundationId);
+  const lc = state.lessonCheck;
+  if (!lesson || !lc || lesson.check.type !== 'notes' || lc.notesDone) return;
+  const checker = lc.checkers[lc.part];
+  const res = checker.press(midi);
+  if (res === 'wrong') {
+    flash(midi, 'bad');
+    if (lesson.id === 'f05_keys' && (midi === 48 || midi === 72)) lc.message = 'That is a C, but not the middle one. Try the C near the centre.';
+    else lc.message = 'Not quite. Try the highlighted key.';
+  } else if (res === 'correct' || res === 'done') {
+    flash(midi, 'ok');
+    if (res === 'done') {
+      if (lc.part + 1 < lesson.check.parts.length) {
+        lc.part += 1;
+        lc.message = 'Good. Now the left hand.';
+      } else {
+        lc.notesDone = true;
+        lc.message = lesson.check.confirmFingers ? 'Notes done. Tick the box below when you are ready.' : 'Middle C. You can mark this lesson done.';
+      }
+    } else {
+      lc.message = 'Yes.';
+    }
+  }
+  render();
+}
+
 function handleNoteOn(midi, velocity = 90, fromTouch = false) {
   const now = Date.now();
   state.lastActivity = now;
   if (fromTouch || state.input.state !== 'connected') noteOn(midi, velocity);
+  if (state.tab === 'foundations' && state.foundationId) {
+    handleLessonNote(midi);
+    return;
+  }
   if (!state.practice || state.tab !== 'practice') return;
+  const shift = currentShiftPrompt();
+  if (shift) {
+    state.practice.message = shift.text;
+    refreshPractice();
+    return;
+  }
   const pr = state.practice;
   const t = pr.trainer;
   if (t.mode !== 'wait') {
@@ -602,7 +908,12 @@ function handleNoteOn(midi, velocity = 90, fromTouch = false) {
   }
   const prevPhrase = t.phraseIndex;
   const hesitated = now - state.stepShownAt > 4000;
+  const beforePhrase = t.phraseIndex;
+  const beforeStep = t.step;
   const res = t.press(midi);
+  if (pr.foundationStep && pr.run && (res.result === 'correct' || res.result === 'partial')) {
+    if (res.result === 'correct') noteRunAdvance(pr.run, { mode: t.mode, phraseIndex: beforePhrase, stepIndex: beforeStep, phraseStarts: pr.phraseStarts });
+  }
   if (res.result === 'wrong') {
     progress.recordBarResult(pr.hymn.id, res.barNumber, { wrong: true });
     flash(midi, 'bad');
@@ -611,13 +922,17 @@ function handleNoteOn(midi, velocity = 90, fromTouch = false) {
     progress.recordBarResult(pr.hymn.id, res.barNumber, { wrong: false, hesitated });
     flash(midi, 'ok');
     state.stepShownAt = now;
-    if (res.event === 'finished') finishRun();
+    if (res.event === 'finished') {
+      finishRun();
+      if (pr.completedNow) { render(); return; }
+    }
     else if (res.event === 'ab-loop') pr.message = 'Looping back to bar ' + t.barLoop.startBar + '.';
     else if (res.event === 'phrase-loop') pr.message = 'Phrase complete. Again, a little more smoothly.';
     else if (t.phraseIndex !== prevPhrase) pr.message = 'Lovely. On to ' + t.phrase.label.toLowerCase() + '.';
     else pr.message = res.result === 'partial' ? 'Good, now the other hand.' : 'Yes.';
   }
-  refreshPractice();
+  if (currentShiftPrompt()) render();
+  else refreshPractice();
 }
 
 function handleNoteOff(midi, fromTouch = false) {
@@ -628,6 +943,18 @@ function finishRun() {
   const pr = state.practice;
   const t = pr.trainer;
   const acc = t.accuracy;
+  if (pr.foundationStep) {
+    const looped = Boolean(t.loop);
+    const full = runIsComplete(pr.run);
+    if (full && pieceRunCompletes({ mode: t.mode, hand: t.hand, intendedHand: pr.foundationStep.hand, finished: true, looped })) {
+      progress.setFoundations(markStep(progress.foundations(), pr.foundationStep.id, 'done'));
+      pr.completedNow = true;
+      pr.message = 'Step complete.';
+    } else {
+      pr.message = 'Play this step in Wait Mode with the hand shown, from start to end.';
+    }
+    return;
+  }
   progress.recordAccuracy(pr.hymn.id, t.hand, acc);
   if (pr.lesson) {
     progress.completeLesson(pr.lesson.id);
@@ -701,12 +1028,42 @@ function render() {
     refreshPractice();
     return;
   }
+  if (state.tab === 'foundations') {
+    if (state.foundationId && getStage0(state.foundationId)) {
+      const view = buildFoundationLesson(state.foundationId);
+      main.replaceChildren(view);
+      mountSvg(view.querySelector('#diagram'), renderDiagram(getStage0(state.foundationId).diagram));
+      if (view.querySelector('#kb')) {
+        mountSvg(view.querySelector('#kb'), renderKeyboard({ targets: lessonTargets(), pressed: state.pressed, showNames: true, showFingers: true }));
+      }
+      return;
+    }
+    main.replaceChildren(buildFoundationsPath());
+    return;
+  }
   const view = {
     hymns: buildHymnsView,
     lessons: buildLessonsView,
     setup: buildSetupView,
   }[state.tab] || buildHymnsView;
   main.replaceChildren(view());
+}
+
+function lessonTargets() {
+  const lesson = getStage0(state.foundationId);
+  const lc = state.lessonCheck;
+  const m = new Map();
+  if (!lesson || !lc || lesson.check.type !== 'notes' || lc.notesDone) return m;
+  const part = lesson.check.parts[lc.part];
+  const checker = lc.checkers[lc.part];
+  if (!part || !checker || checker.expected == null) return m;
+  m.set(checker.expected, { hand: part.hand, finger: fingerHint(checker.expected) });
+  return m;
+}
+
+function fingerHint(midi) {
+  const names = { 48: 5, 50: 4, 52: 3, 53: 2, 55: 1, 60: 1, 62: 2, 64: 3, 65: 4, 67: 5 };
+  return names[midi] || 1;
 }
 
 // ---------- MIDI & Mic ----------
@@ -718,7 +1075,7 @@ async function connectMidi() {
       state.input = s;
       progress.setPref('input', 'midi');
       renderStatusStrip();
-      if (state.tab === 'setup') render();
+      if (state.tab === 'setup' || state.foundationId) render();
     },
   });
 }
@@ -728,7 +1085,7 @@ async function toggleMic() {
     state.mic();
     state.mic = null;
     renderStatusStrip();
-    if (state.tab === 'setup') render();
+    if (state.tab === 'setup' || state.foundationId) render();
     return;
   }
   try {
@@ -739,7 +1096,17 @@ async function toggleMic() {
     state.setupNotice = { tone: 'err', text: 'Microphone permission is needed for microphone mode.' };
   }
   renderStatusStrip();
-  if (state.tab === 'setup') render();
+  if (state.tab === 'setup' || state.foundationId) render();
+}
+
+function refreshFoundationRun() {
+  const pr = state.practice;
+  if (!pr || !pr.foundationStep || !pr.run) return;
+  recoverRunAtStart(pr.run, {
+    mode: pr.trainer.mode,
+    phraseIndex: pr.trainer.phraseIndex,
+    stepIndex: pr.trainer.step,
+  });
 }
 
 // ---------- Events ----------
@@ -747,6 +1114,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button, [data-tab]');
   if (!b) return;
   if (b.dataset.tab) return setTab(b.dataset.tab);
+  if (b.dataset.foundation) return openFoundationStep(b.dataset.foundation);
   if (b.dataset.hymn) return openPractice(b.dataset.hymn);
   if (b.dataset.lesson) {
     const l = getLesson(b.dataset.lesson);
@@ -755,13 +1123,16 @@ document.addEventListener('click', (e) => {
   const pr = state.practice;
   if (b.dataset.mode && pr) {
     stopPlayback();
+    if (pr.foundationStep && b.dataset.mode === 'listen') noteRunEvent(pr.run, 'listen');
     pr.trainer.setMode(b.dataset.mode);
+    if (pr.foundationStep && b.dataset.mode === 'wait') refreshFoundationRun();
     pr.message = b.dataset.mode === 'listen'
       ? 'Press Play to hear the music at your tempo.'
       : 'Play the highlighted key. The music waits for you.';
     return render();
   }
   if (b.dataset.hand && pr) {
+    if (pr.foundationStep) return;
     stopPlayback();
     pr.trainer.setHand(b.dataset.hand);
     return render();
@@ -776,15 +1147,19 @@ document.addEventListener('click', (e) => {
     case 'prev':
       if (!pr) return;
       stopPlayback();
+      if (pr.foundationStep) noteRunEvent(pr.run, 'jump');
       pr.trainer.gotoPhrase(-1);
+      if (pr.foundationStep) refreshFoundationRun();
       return render();
     case 'next':
       if (!pr) return;
       stopPlayback();
+      if (pr.foundationStep) noteRunEvent(pr.run, 'jump');
       pr.trainer.gotoPhrase(1);
       return render();
     case 'toggle-ab':
       if (!pr) return;
+      if (pr.foundationStep) noteRunEvent(pr.run, 'loop');
       return applyBarLoopFromUI(!(pr.trainer.barLoop && pr.trainer.loop));
     case 'weak-bars':
       return loopWeakBars();
@@ -795,7 +1170,9 @@ document.addEventListener('click', (e) => {
       return applyBarLoopFromUI(false);
     case 'restart':
       if (!pr) return;
+      if (pr.foundationStep) noteRunEvent(pr.run, 'restart');
       pr.trainer.restartPhrase();
+      if (pr.foundationStep) refreshFoundationRun();
       state.stepShownAt = Date.now();
       return render();
     case 'names':
@@ -805,6 +1182,44 @@ document.addEventListener('click', (e) => {
       if (!pr) return;
       if (state.playing) stopPlayback();
       else playRange();
+      return render();
+    case 'next-step': {
+      const id = state.foundationId || (state.practice && state.practice.foundationStep && state.practice.foundationStep.id);
+      const idx = PATH_IDS.indexOf(id);
+      const nxt = idx >= 0 ? PATH_IDS[idx + 1] : null;
+      if (nxt) return openFoundationStep(nxt);
+      return openFoundationsHome();
+    }
+    case 'foundations-home':
+      return openFoundationsHome();
+    case 'skip-step': {
+      const id = state.foundationId || (state.practice && state.practice.foundationStep && state.practice.foundationStep.id);
+      if (id) progress.setFoundations(markStep(progress.foundations(), id, 'skipped'));
+      return openFoundationsHome();
+    }
+    case 'lesson-done': {
+      const id = state.foundationId;
+      if (id) progress.setFoundations(markStep(progress.foundations(), id, 'done'));
+      if (state.lessonCheck) state.lessonCheck.marked = true;
+      return render();
+    }
+    case 'ask-finish':
+      state.confirmFinish = true;
+      return render();
+    case 'cancel-finish':
+      state.confirmFinish = false;
+      return render();
+    case 'finish-foundations': {
+      const f = progress.foundations();
+      progress.setFoundations({ steps: { ...f.steps }, finished: true });
+      state.confirmFinish = false;
+      return openPractice(progress.activeHymn(VALID_HYMN_IDS));
+    }
+    case 'shift-ready':
+      if (state.practice) {
+        state.shiftAck = state.practice.trainer.phraseIndex + ':' + state.practice.trainer.step;
+        state.practice.message = 'Play the highlighted key. The music waits for you.';
+      }
       return render();
     case 'midi':
       return connectMidi();
@@ -890,7 +1305,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   }).catch(() => {});
 }
 
-// ---------- Boot: open straight to the active hymn ----------
-openPractice(progress.activeHymn(VALID_HYMN_IDS));
+// ---------- Boot: Foundations until the track is complete ----------
+if (startingScreen(progress.foundations()) === 'foundations') openFoundationsHome();
+else openPractice(progress.activeHymn(VALID_HYMN_IDS));
 
 export { requiredNotes };
