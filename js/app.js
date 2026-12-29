@@ -42,7 +42,7 @@ const state = {
   confirmFinish: false,
 };
 
-const handLabel = (h) => ({ rh: 'Right hand', lh: 'Left hand', both: 'Hands together' }[h] || 'Right hand');
+const handLabel = (h) => ({ rh: 'Right hand', lh: 'Left hand', both: 'Both hands' }[h] || 'Right hand');
 
 // ---------- Safe DOM helpers (zero innerHTML) ----------
 function el(tag, attrs = null, ...children) {
@@ -72,6 +72,15 @@ function el(tag, attrs = null, ...children) {
     node.appendChild(typeof ch === 'string' || typeof ch === 'number' ? document.createTextNode(String(ch)) : ch);
   }
   return node;
+}
+
+function centerKeyboard(wrap) {
+  if (!wrap) return;
+  const target = wrap.querySelector('.target-rh, .target-lh');
+  if (!target || wrap.scrollWidth <= wrap.clientWidth + 2) return;
+  const box = target.getBoundingClientRect();
+  const host = wrap.getBoundingClientRect();
+  wrap.scrollLeft += (box.left + box.width / 2) - (host.left + host.width / 2);
 }
 
 function mountSvg(container, svgString) {
@@ -224,14 +233,17 @@ function buildPracticeView() {
   );
 
   const sharedHands = Boolean(pr.foundationStep && hymn.kind === 'shared');
+  const bridgeHands = Boolean(pr.foundationStep && pr.foundationStep.kind === 'bridge');
   const handSeg = sharedHands
     ? el('span', { class: 'chip shared-hands' }, 'Both hands share the melody')
+    : bridgeHands
+    ? el('span', { class: 'chip shared-hands' }, 'Right hand')
     : el(
       'div',
       { class: 'seg', role: 'group', 'aria-label': 'Hands' },
-      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'rh' }, 'aria-pressed': String(trainer.hand === 'rh') }, 'RH'),
-      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'lh' }, 'aria-pressed': String(trainer.hand === 'lh') }, 'LH'),
-      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'both' }, 'aria-pressed': String(trainer.hand === 'both') }, 'Both')
+      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'rh' }, 'aria-pressed': String(trainer.hand === 'rh') }, 'Right hand'),
+      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'lh' }, 'aria-pressed': String(trainer.hand === 'lh') }, 'Left hand'),
+      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'both' }, 'aria-pressed': String(trainer.hand === 'both') }, 'Both hands')
     );
 
   const tempoLadder = el(
@@ -370,6 +382,9 @@ function buildPracticeView() {
           class: 'practice-more',
           open: Boolean(pr.moreOpen),
           onToggle: (e) => { pr.moreOpen = e.currentTarget.open; },
+          onClick: (e) => {
+            if (e.target.closest('summary')) pr.moreOpen = !e.currentTarget.open;
+          },
         },
           el('summary', { class: 'btn small' }, 'More'),
           el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup, foundationMoreNav))
@@ -626,20 +641,20 @@ function buildFoundationsPath() {
       { class: 'path-section' },
       el('h2', null, sec.name),
       sec.name === 'Starter pieces'
-        ? el('ol', { class: 'path-list' }, PIECES.map((piece) => el('li', { class: 'card piece-row' },
+        ? el('div', null, el('p', { class: 'chip-legend' }, '– skipped'), el('ol', { class: 'path-list' }, PIECES.map((piece) => el('li', { class: 'card piece-row' },
             el('span', { class: 'lt' }, piece.title + (piece.adaptation ? ' · ' + piece.adaptation : '')),
             el('div', { class: 'chips' }, (piece.shared ? ['shared'] : ['rh', 'lh', 'both']).map((hand) => {
               const id = piece.id + '_' + hand;
               const st = statusOf(f, id);
-              const chip = hand === 'shared' ? 'Both hands share the melody' : hand === 'rh' ? 'RH' : hand === 'lh' ? 'LH' : 'Both';
+              const chip = hand === 'shared' ? 'Both hands share the melody' : hand === 'rh' ? 'Right hand' : hand === 'lh' ? 'Left hand' : 'Both hands';
               return el('button', {
                 type: 'button',
                 class: 'chip' + (st === 'done' ? ' done' : '') + (next && next.id === id ? ' current' : ''),
                 dataset: { foundation: id },
-                'aria-label': chip + (st === 'skipped' ? ', skipped' : st === 'done' ? ', done' : ''),
+                'aria-label': piece.title + ', ' + chip + (st === 'skipped' ? ', skipped' : st === 'done' ? ', done' : ''),
               }, chip + (st === 'done' ? ' ✓' : st === 'skipped' ? ' –' : ''));
             }))
-          )))
+          ))))
         : el('ol', { class: 'path-list' }, sec.steps.map((step) => {
         const st = statusOf(f, step.id);
         const label = stepStatusLabel(step.id);
@@ -775,7 +790,9 @@ function openFoundationPiece(step) {
     barA: 1,
     barB: Math.min(2, trainer.totalBars),
     startedAt: Date.now(),
-    message: 'Play the highlighted key. The music waits for you.',
+    message: step.kind === 'bridge'
+      ? 'Right hand melody. Start with your thumb on D4, so neighbouring notes use neighbouring fingers.'
+      : 'Play the highlighted key. The music waits for you.',
   };
   state.lastActivity = Date.now();
   state.stepShownAt = Date.now();
@@ -790,7 +807,7 @@ function currentShiftPrompt() {
   const ph = pr.trainer.phrase;
   const shifts = ph.shifts || [];
   const hit = shifts.find((sh) => sh.step === pr.trainer.step);
-  if (!hit) return null;
+  if (!hit || (pr.trainer.phraseIndex === 0 && pr.trainer.step === 0)) return null;
   const key = pr.trainer.phraseIndex + ':' + pr.trainer.step;
   if (state.shiftAck === key) return null;
   return { key, text: shiftPromptText(hit.position) };
@@ -833,6 +850,7 @@ function refreshPractice() {
     }
   }
   mountSvg($('#kb'), renderKeyboard({ targets: currentTargets(), pressed: state.pressed, showNames: p.showNames, showFingers: p.showFingers }));
+  centerKeyboard($('#kb'));
   const msgEl = $('#msg');
   if (msgEl) {
     const shift = currentShiftPrompt();
@@ -1035,6 +1053,7 @@ function render() {
       mountSvg(view.querySelector('#diagram'), renderDiagram(getStage0(state.foundationId).diagram));
       if (view.querySelector('#kb')) {
         mountSvg(view.querySelector('#kb'), renderKeyboard({ targets: lessonTargets(), pressed: state.pressed, showNames: true, showFingers: true }));
+        centerKeyboard(view.querySelector('#kb'));
       }
       return;
     }
@@ -1132,7 +1151,13 @@ document.addEventListener('click', (e) => {
     return render();
   }
   if (b.dataset.hand && pr) {
-    if (pr.foundationStep) return;
+    if (pr.foundationStep) {
+      const step = pr.foundationStep;
+      if (step.kind !== 'piece' || !step.pieceId || step.id.endsWith('_shared')) return;
+      const id = step.pieceId + '_' + b.dataset.hand;
+      if (id !== step.id && getPathStep(id)) return openFoundationStep(id);
+      return;
+    }
     stopPlayback();
     pr.trainer.setHand(b.dataset.hand);
     return render();
@@ -1156,6 +1181,7 @@ document.addEventListener('click', (e) => {
       stopPlayback();
       if (pr.foundationStep) noteRunEvent(pr.run, 'jump');
       pr.trainer.gotoPhrase(1);
+      if (pr.foundationStep) refreshFoundationRun();
       return render();
     case 'toggle-ab':
       if (!pr) return;

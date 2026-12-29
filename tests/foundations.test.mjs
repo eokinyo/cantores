@@ -339,12 +339,17 @@ test('Amazing Grace uses the true melody shared between the hands', () => {
 
   const bars = [];
   let sum = 0;
-  steps.forEach((s, i) => {
-    sum += s.beats;
-    if (s.barAfter || i === steps.length - 1) {
-      bars.push(sum);
-      sum = 0;
-    }
+  const phrases = variant.phrases;
+  assert.equal(phrases.length, 4);
+  assert.deepEqual(phrases.map((ph) => ph.label), ['Line 1', 'Line 2', 'Line 3', 'Line 4']);
+  phrases.forEach((ph) => {
+    ph.steps.forEach((s, i) => {
+      sum += s.beats;
+      if (s.barAfter || i === ph.steps.length - 1) {
+        bars.push(sum);
+        sum = 0;
+      }
+    });
   });
   assert.equal(bars[0], 1);
   assert.ok(bars.slice(1).every((b) => b === 3), bars.join(','));
@@ -570,4 +575,65 @@ test('skipped hand chips can wrap and use a short skipped mark', () => {
   assert.match(css, /\.chips \{[^}]*flex-wrap: wrap/);
   assert.match(app, /st === 'skipped' \? ' –' : ''/);
   assert.doesNotMatch(app, /· skipped/);
+});
+
+
+test('the in-piece hand selector opens the matching Foundations hand step', () => {
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /const id = step\.pieceId \+ '_' \+ b\.dataset\.hand/);
+  assert.match(app, /openFoundationStep\(id\)/);
+  const rh = PATH.find((s) => s.id === 'hot_cross_buns_rh');
+  const lh = PATH.find((s) => s.id === 'hot_cross_buns_lh');
+  const both = PATH.find((s) => s.id === 'hot_cross_buns_both');
+  assert.equal(rh.pieceId + '_lh', lh.id);
+  assert.equal(lh.pieceId + '_both', both.id);
+});
+
+test('hand controls say Right hand, Left hand and Both hands', () => {
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /'Right hand'/);
+  assert.match(app, /'Left hand'/);
+  assert.match(app, /'Both hands'/);
+  assert.doesNotMatch(app, />RH</);
+  assert.doesNotMatch(app, /'RH'/);
+  assert.doesNotMatch(app, /'LH'/);
+});
+
+test('wrapping forward to phrase 1 starts a fresh valid run', () => {
+  const piece = PIECES.find((p) => p.id === 'hot_cross_buns').variants.rh;
+  const span = phraseStartsOf(piece);
+  const run = createRunProgress(span.total);
+  noteRunEvent(run, 'jump');
+  recoverRunAtStart(run, { mode: 'wait', phraseIndex: 0, stepIndex: 0 });
+  assert.equal(run.broken, false);
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const next = app.slice(app.indexOf("case 'next':"), app.indexOf("case 'toggle-ab':"));
+  assert.match(next, /refreshFoundationRun\(\)/);
+});
+
+test('bridge fingering never uses one finger for two neighbouring pitches in a row', () => {
+  const steps = BRIDGE_PIECE.phrases.flatMap((ph) => ph.steps);
+  for (let i = 1; i < steps.length; i++) {
+    const a = steps[i - 1].rh;
+    const b = steps[i].rh;
+    if (a.finger === b.finger && a.note !== b.note && Math.abs(letterIndex(a.note) - letterIndex(b.note)) === 1) {
+      assert.fail(a.note + ' then ' + b.note + ' with finger ' + a.finger);
+    }
+  }
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /Start with your thumb on D4/);
+});
+
+test('lesson diagrams name middle C as C4 and show hand silhouettes', () => {
+  const keys = renderDiagram('keys');
+  assert.match(keys, /C4 is middle C/);
+  assert.match(keys, /group of 2/);
+  assert.match(keys, /group of 3/);
+  const posture = renderDiagram('posture');
+  assert.match(posture, /relaxed shoulders/);
+  assert.match(posture, /piano/);
+  const fingers = renderDiagram('fingers');
+  assert.match(fingers, /palms down/);
+  const bench = renderDiagram('bench');
+  assert.match(bench, /elbows slightly forward/);
 });
