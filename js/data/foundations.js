@@ -125,11 +125,11 @@ const RAW_PIECES = [
     id: 'amazing_grace', title: 'Amazing Grace', meter: '3/4',
     source: 'https://hymnary.org/tune/new_britain',
     sourceNote: 'New Britain tune, published 1829',
-    publicDomain: true, adaptation: 'simplified',
+    publicDomain: true, adaptation: 'melody shared between hands', shared: true,
     phrases: [
-      // Full verse of New Britain, low G and A raised into C4 to G4, with A as a finger 5 stretch.
-      { label: 'Phrase 1', melody: 'G4(q,5) | C4(h,1) E4(q,3) | C4(q,1) E4(h,3) | G4(h,5) E4(q,3) | D4(q,2) C4(q,1) A4(q,5) | G4(dh,5)', bass: 'C3(5)', stretches: [{ step: 9, note: 'A4' }] },
-      { label: 'Phrase 2', melody: 'G4(q,5) | C4(h,1) E4(q,3) | C4(q,1) E4(h,3) | G4(h,5) A4(q,5) | G4(dh,5)', bass: 'G3(1)', stretches: [{ step: 6, note: 'A4' }] },
+      // True New Britain melody, all four lines, 3/4, with the opening pickup.
+      // Notes below C4 are left hand in G position. C4 to G4 are right hand.
+      { label: 'Line 1', melody: 'G3(q,5) | C4(h,1) E4(e,3) C4(e,1) | E4(h,3) D4(q,2) | C4(h,1) A3(q,4) | G3(h,5) G3(q,5) | C4(h,1) E4(e,3) C4(e,1) | E4(h,3) D4(q,2) | C4(q,1) G4(h,5) | E4(e,3) G4(e,5) G4(h,5) | E4(q,3) G4(e,5) E4(e,3) C4(q,1) | A3(e,4) C4(e,1) C4(q,1) D4(q,2) | C4(h,1) A3(q,4) | G3(h,5) G3(q,5) | C4(h,1) E4(e,3) C4(e,1) | E4(h,3) D4(q,2) | C4(dh,1)' },
     ],
   },
 ];
@@ -177,6 +177,49 @@ function bassToken(bass) {
   const m = /^([A-G]\d)\(([1-5])\)$/.exec(bass);
   if (!m) throw new Error('Bad bass ' + bass);
   return { note: m[1], finger: Number(m[2]) };
+}
+
+
+const LH_G = { G3: 5, A3: 4, B3: 3, C4: 2 };
+const RH_C = { C4: 1, D4: 2, E4: 3, F4: 4, G4: 5 };
+
+function expandShared(def) {
+  const phrases = def.phrases.map((ph, pi) => {
+    const mel = parseTokens(ph.melody);
+    const steps = mel.map((t) => {
+      const left = t.note === 'G3' || t.note === 'A3' || t.note === 'B3';
+      const rh = left ? null : { note: t.note, finger: RH_C[t.note] };
+      const lh = left ? { note: t.note, finger: LH_G[t.note], beats: t.beats } : null;
+      if (!left && rh.finger == null) throw new Error('No right hand finger for ' + t.note);
+      if (left && lh.finger == null) throw new Error('No left hand finger for ' + t.note);
+      return {
+        beats: t.beats,
+        rh,
+        lh,
+        lyric: '',
+        barAfter: t.barAfter,
+        stretch: false,
+        rhPosition: 'C4',
+        lhPosition: 'G3',
+      };
+    });
+    return { id: 'p' + (pi + 1), label: ph.label, latin: '', translation: '', steps, shifts: [], stretches: [] };
+  });
+  return {
+    id: def.id,
+    pieceId: def.id,
+    title: def.title,
+    subtitle: 'Melody shared between hands',
+    source: def.source,
+    sourceNote: def.sourceNote,
+    publicDomain: def.publicDomain,
+    adaptation: def.adaptation,
+    meter: def.meter,
+    keySignature: 0,
+    defaultBpm: 72,
+    kind: 'shared',
+    phrases,
+  };
 }
 
 function expandPiece(def, kind) {
@@ -231,8 +274,8 @@ function expandPiece(def, kind) {
 
 export const PIECES = RAW_PIECES.map((p) => ({
   ...p,
-  positions: { rh: 'C4', lh: 'C3' },
-  variants: {
+  positions: p.shared ? { lh: 'G3', rh: 'C4' } : { rh: 'C4', lh: 'C3' },
+  variants: p.shared ? { shared: expandShared(p) } : {
     rh: expandPiece(p, 'rh'),
     lh: expandPiece(p, 'lh'),
     both: expandPiece(p, 'both'),
@@ -251,15 +294,25 @@ const HANDS = [
 
 export const PATH = [
   ...STAGE0_LESSONS.map((l) => ({ id: l.id, kind: 'lesson', section: 'First steps', title: l.title, lesson: l })),
-  ...PIECES.flatMap((p) => HANDS.map((h) => ({
-    id: p.id + '_' + h.kind,
-    kind: 'piece',
-    section: 'Starter pieces',
-    title: p.title + ', ' + h.label,
-    pieceId: p.id,
-    hand: h.kind,
-    adaptation: p.adaptation,
-  }))),
+  ...PIECES.flatMap((p) => (p.shared
+    ? [{
+      id: p.id + '_shared',
+      kind: 'piece',
+      section: 'Starter pieces',
+      title: p.title + ', both hands share the melody',
+      pieceId: p.id,
+      hand: 'both',
+      adaptation: p.adaptation,
+    }]
+    : HANDS.map((h) => ({
+      id: p.id + '_' + h.kind,
+      kind: 'piece',
+      section: 'Starter pieces',
+      title: p.title + ', ' + h.label,
+      pieceId: p.id,
+      hand: h.kind,
+      adaptation: p.adaptation,
+    })))),
   { id: BRIDGE.id, kind: 'bridge', section: 'Bridge', title: 'O Sanctissima, melody only, simplified', hand: 'rh', adaptation: 'simplified' },
 ];
 
@@ -272,7 +325,8 @@ export function getStage0(id) { return STAGE0_LESSONS.find((l) => l.id === id) |
 export function variantFor(step) {
   if (step.kind === 'bridge') return BRIDGE_PIECE;
   const piece = PIECES.find((p) => p.id === step.pieceId);
-  return piece ? piece.variants[step.hand] : null;
+  if (!piece) return null;
+  return piece.variants.shared || piece.variants[step.hand] || null;
 }
 
 export function fingerFor(note, position, hand, stretch = false) {

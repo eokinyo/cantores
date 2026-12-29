@@ -9,7 +9,7 @@ import {
 } from '../js/lib/foundations.js';
 import { renderDiagram, DIAGRAM_NAMES } from '../js/lib/foundationsDiagrams.js';
 import { createProgress, memoryStorage } from '../js/lib/progress.js';
-import { createOnsetDetector, createStabilizer, yin, freqToMidi, rms } from '../js/lib/pitch.js';
+import { createOnsetDetector, createMicTracker, shortRms, createStabilizer, yin, freqToMidi, rms } from '../js/lib/pitch.js';
 import { parseMidiMessage } from '../js/lib/midi.js';
 import { noteToMidi } from '../js/lib/notes.js';
 import { Trainer } from '../js/lib/trainer.js';
@@ -40,7 +40,7 @@ test('lesson and piece data validate', () => {
   for (const piece of PIECES) {
     assert.equal(piece.publicDomain, true);
     assert.match(piece.source, /^https:\/\/(en\.wikipedia\.org|imslp\.org|hymnary\.org)\//);
-    for (const kind of ['rh', 'lh', 'both']) {
+    for (const kind of Object.keys(piece.variants)) {
       const v = piece.variants[kind];
       assert.ok(v.phrases.length > 0);
       for (const ph of v.phrases) {
@@ -54,8 +54,8 @@ test('lesson and piece data validate', () => {
 });
 
 test('pieces stay in position or flag a stretch, and the bridge flags shifts', () => {
-  for (const piece of PIECES) {
-    for (const kind of ['rh', 'lh', 'both']) {
+  for (const piece of PIECES.filter((p) => !p.shared)) {
+    for (const kind of Object.keys(piece.variants)) {
       const v = piece.variants[kind];
       for (const ph of v.phrases) {
         assert.equal((ph.shifts || []).length, 0);
@@ -94,7 +94,7 @@ test('pieces stay in position or flag a stretch, and the bridge flags shifts', (
 });
 
 test('every note has a finger number that matches its position', () => {
-  for (const piece of PIECES) {
+  for (const piece of PIECES.filter((p) => !p.shared)) {
     for (const s of piece.variants.rh.phrases.flatMap((ph) => ph.steps)) {
       assert.ok(s.rh.finger >= 1 && s.rh.finger <= 5);
       assert.ok(fingerOk(s.rh.note, s.rh.finger, 'rh', 'C4', s.stretch), piece.id + ' rh ' + s.rh.note);
@@ -260,7 +260,7 @@ test('foundations progress persists, exports, imports old backups and resets', (
 import { readFileSync } from 'node:fs';
 import {
   createRunProgress, noteRunEvent, noteRunAdvance, runIsComplete, phraseStartsOf,
-  stretchHintText, shiftPromptText,
+  stretchHintText, shiftPromptText, recoverRunAtStart,
 } from '../js/lib/foundations.js';
 import { getHymn } from '../js/data/hymns.js';
 
@@ -314,15 +314,53 @@ test('bridge keeps in range notes and adapts only B4 and C5', () => {
   assert.equal(shiftPromptText('D4'), 'Put your thumb on D4, then press Ready.');
 });
 
-test('Amazing Grace keeps a falling line and a full verse', () => {
+test('Amazing Grace uses the true melody shared between the hands', () => {
   const ag = PIECES.find((p) => p.id === 'amazing_grace');
-  const notes = ag.variants.rh.phrases.flatMap((ph) => ph.steps.map((s) => s.rh.note));
-  assert.ok(notes.length >= 18);
-  const line = notes.slice(0, 12).join(' ');
-  assert.match(line, /E4 D4 C4 A4 G4/);
-  const last = ag.variants.rh.phrases.at(-1).steps.at(-1);
-  assert.equal(last.beats, 3);
-  assert.equal(ag.variants.rh.phrases[0].steps[0].beats, 1);
+  assert.deepEqual(Object.keys(ag.variants), ['shared']);
+  assert.equal(ag.adaptation, 'melody shared between hands');
+  const stepsOffered = PATH.filter((s) => s.pieceId === 'amazing_grace');
+  assert.equal(stepsOffered.length, 1);
+  assert.match(stepsOffered[0].title, /both hands share the melody/);
+  assert.equal(stepsOffered[0].adaptation, 'melody shared between hands');
+  assert.doesNotMatch(stepsOffered[0].title + ' ' + stepsOffered[0].adaptation, /simplified/);
+
+  const variant = ag.variants.shared;
+  assert.equal(variant.meter, '3/4');
+  const steps = variant.phrases.flatMap((ph) => ph.steps);
+  const notes = steps.map((s) => (s.lh ? s.lh.note : s.rh.note));
+  assert.deepEqual(notes, [
+    'G3', 'C4', 'E4', 'C4', 'E4', 'D4', 'C4', 'A3', 'G3',
+    'G3', 'C4', 'E4', 'C4', 'E4', 'D4', 'C4', 'G4',
+    'E4', 'G4', 'G4', 'E4', 'G4', 'E4', 'C4', 'A3', 'C4', 'C4', 'D4', 'C4', 'A3', 'G3',
+    'G3', 'C4', 'E4', 'C4', 'E4', 'D4', 'C4',
+  ]);
+  assert.equal(steps[0].beats, 1);
+  assert.equal(steps.at(-1).beats, 3);
+
+  const bars = [];
+  let sum = 0;
+  steps.forEach((s, i) => {
+    sum += s.beats;
+    if (s.barAfter || i === steps.length - 1) {
+      bars.push(sum);
+      sum = 0;
+    }
+  });
+  assert.equal(bars[0], 1);
+  assert.ok(bars.slice(1).every((b) => b === 3), bars.join(','));
+
+  const lhFinger = { G3: 5, A3: 4, B3: 3 };
+  const rhFinger = { C4: 1, D4: 2, E4: 3, F4: 4, G4: 5 };
+  for (const s of steps) {
+    if (s.lh) {
+      assert.equal(s.rh, null);
+      assert.ok(['G3', 'A3', 'B3'].includes(s.lh.note));
+      assert.equal(s.lh.finger, lhFinger[s.lh.note]);
+    } else {
+      assert.ok(s.rh);
+      assert.equal(s.rh.finger, rhFinger[s.rh.note]);
+    }
+  }
 });
 
 test('home groups starter pieces and uses First steps', () => {
@@ -422,4 +460,114 @@ test('redrawn diagrams retain accessible titles and descriptions and distinguish
   for (const label of ['level', 'dropped', 'raised']) assert.ok(wrist.includes('>' + label + '<'));
   assert.ok(wrist.includes('#2E6F4E'));
   assert.ok(wrist.includes('#8D8D8D'));
+});
+
+
+function renderSignal(events, totalMs, sr = 44100) {
+  const n = Math.ceil(totalMs / 1000 * sr);
+  const out = new Float32Array(n);
+  for (const e of events) {
+    const start = Math.round(e.at / 1000 * sr);
+    const len = Math.round(e.dur / 1000 * sr);
+    for (let i = 0; i < len && start + i < n; i++) {
+      const t = i / sr;
+      const env = Math.min(1, i / (0.004 * sr)) * Math.exp(-t / e.decay);
+      let wave = Math.sin(2 * Math.PI * e.freq * t);
+      if (e.beat) wave = 0.5 * wave + 0.5 * Math.sin(2 * Math.PI * (e.freq + e.beat) * t);
+      out[start + i] += e.amp * env * wave;
+    }
+  }
+  return out;
+}
+
+function micEvents(signal, sr = 44100) {
+  const hop = 512;
+  const track = createMicTracker();
+  const buf = new Float32Array(4096);
+  const events = [];
+  for (let end = hop; end <= signal.length; end += hop) {
+    const from = end - buf.length;
+    for (let i = 0; i < buf.length; i++) buf[i] = from + i >= 0 ? signal[from + i] : 0;
+    const level = shortRms(buf);
+    let midi = null;
+    if (rms(buf) > 0.012) {
+      const y = yin(buf, sr);
+      if (y) midi = freqToMidi(y.freq).midi;
+    }
+    const note = track(midi, level, end / sr * 1000);
+    if (note != null) events.push(note);
+  }
+  return events;
+}
+
+function strikes(freq, count, interval, dur, decay = 0.35) {
+  return Array.from({ length: count }, (_, i) => ({ at: i * interval, dur, decay, freq, amp: 0.35 }));
+}
+
+test('repeated C4 every 400 ms gives eight microphone detections', () => {
+  const events = micEvents(renderSignal(strikes(261.6256, 8, 400, 320), 3400));
+  assert.deepEqual(events, Array(8).fill(60));
+});
+
+test('repeated C3 gives the correct microphone count', () => {
+  const events = micEvents(renderSignal(strikes(130.8128, 8, 400, 320), 3400));
+  assert.deepEqual(events, Array(8).fill(48));
+});
+
+test('staccato notes with 200 ms gaps give the correct microphone count', () => {
+  // 120 ms notes plus 200 ms gaps, so each onset is 320 ms apart.
+  const events = micEvents(renderSignal(strikes(261.6256, 6, 320, 120, 0.2), 2200));
+  assert.deepEqual(events, Array(6).fill(60));
+});
+
+test('a beating sustained tone still gives one microphone detection', () => {
+  const events = micEvents(renderSignal([{ at: 0, dur: 3500, decay: 5, freq: 261.6256, amp: 0.35, beat: 1.2 }], 3600));
+  assert.deepEqual(events, [60]);
+});
+
+test('returning to the start in Wait Mode starts a fresh valid run', () => {
+  const piece = PIECES.find((p) => p.id === 'hot_cross_buns').variants.rh;
+  const span = phraseStartsOf(piece);
+  const broken = () => {
+    const run = createRunProgress(span.total);
+    noteRunEvent(run, 'restart');
+    return run;
+  };
+  const restarted = recoverRunAtStart(broken(), { mode: 'wait', phraseIndex: 0, stepIndex: 0 });
+  assert.equal(restarted.broken, false);
+  assert.equal(restarted.expected, 0);
+
+  const back = createRunProgress(span.total);
+  noteRunEvent(back, 'jump');
+  recoverRunAtStart(back, { mode: 'wait', phraseIndex: 0, stepIndex: 0 });
+  piece.phrases.forEach((ph, pi) => ph.steps.forEach((_, step) => {
+    noteRunAdvance(back, { mode: 'wait', phraseIndex: pi, stepIndex: step, phraseStarts: span.starts });
+  }));
+  assert.equal(runIsComplete(back), true);
+
+  const listened = createRunProgress(span.total);
+  noteRunEvent(listened, 'listen');
+  recoverRunAtStart(listened, { mode: 'wait', phraseIndex: 0, stepIndex: 0 });
+  assert.equal(listened.broken, false);
+  assert.equal(listened.listened, false);
+
+  const later = recoverRunAtStart(broken(), { mode: 'wait', phraseIndex: 1, stepIndex: 0 });
+  assert.equal(later.broken, true);
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /refreshFoundationRun\(\)/);
+});
+
+test('Next step on a lesson follows the Foundations path', () => {
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /const id = state\.foundationId \|\| \(state\.practice && state\.practice\.foundationStep && state\.practice\.foundationStep\.id\)/);
+  const ids = PATH.map((s) => s.id);
+  assert.equal(ids[ids.indexOf('f01_bench') + 1], 'f02_posture');
+});
+
+test('skipped hand chips can wrap and use a short skipped mark', () => {
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(css, /\.chips \{[^}]*flex-wrap: wrap/);
+  assert.match(app, /st === 'skipped' \? ' –' : ''/);
+  assert.doesNotMatch(app, /· skipped/);
 });

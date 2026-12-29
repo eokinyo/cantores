@@ -96,7 +96,6 @@ function hand() {
     + '<path d="M218 156 H284 V176 H218 Z" fill="#A98F70"/>'
     + '<path d="M20 101 C62 101 99 99 124 89 C153 76 174 51 205 50 C230 49 247 61 255 81 C262 100 259 126 249 151 C246 160 234 159 235 149 C240 128 239 110 231 98 C222 84 208 81 192 87 C173 95 157 111 139 119 C108 133 65 140 20 141 C12 141 12 101 20 101 Z" fill="' + FIGURE + '"/>'
     + '<path d="M124 105 C146 103 164 113 181 127 C188 133 184 142 175 139 C155 133 136 128 118 126 Z" fill="' + FIGURE + '"/>'
-    + '<path d="M211 72 C229 77 239 93 238 113" fill="none" stroke="' + CREAM + '" stroke-width="2.5" stroke-linecap="round"/>'
     + text(207, 34, 'knuckles', 15)
     + text(60, 198, 'forearm', 15)
     + text(251, 198, 'key', 15), 210);
@@ -166,6 +165,7 @@ function thumb() {
       + limb([
         [38, base], [100, base], [151, base + offset], [202, base - 10 + offset * .55], [237, base - 5 + offset * .15], [254, base + 12]
       ], [27, 22, 16, 25, 17, 9], color)
+      + '<circle cx="151" cy="' + (base + offset) + '" r="3.2" fill="' + CREAM + '"/>'
       + '<line x1="20" y1="' + base + '" x2="300" y2="' + base + '" stroke="#4F4740" stroke-width="1.5" stroke-dasharray="5 4"/>';
   };
   return svg('Three side views of the forearm, wrist and hand: a level wrist, a dropped wrist below the level guide, and a raised wrist above it',

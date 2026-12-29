@@ -115,6 +115,15 @@ export function noteRunAdvance(run, { mode, phraseIndex, stepIndex, phraseStarts
   return run;
 }
 
+/** Returning to the start in Wait Mode begins a fresh valid run. */
+export function recoverRunAtStart(run, { mode, phraseIndex, stepIndex }) {
+  if (!run || mode !== 'wait' || phraseIndex !== 0 || stepIndex !== 0) return run;
+  run.expected = 0;
+  run.broken = false;
+  run.listened = false;
+  return run;
+}
+
 export function runIsComplete(run) {
   return Boolean(run) && !run.broken && run.expected === run.total && run.total > 0;
 }
