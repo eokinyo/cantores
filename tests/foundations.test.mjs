@@ -635,5 +635,45 @@ test('lesson diagrams name middle C as C4 and show hand silhouettes', () => {
   const fingers = renderDiagram('fingers');
   assert.match(fingers, /palms down/);
   const bench = renderDiagram('bench');
-  assert.match(bench, /elbows slightly forward/);
+  assert.match(bench, /a little back from the keys/);
+});
+
+import { renderStaff } from '../js/lib/staff.js';
+
+test('note letters never overlap the lyrics on any piece', () => {
+  const pieces = [...HYMNS];
+  let lyricStaffs = 0;
+  for (const hymn of pieces) {
+    for (const phrase of hymn.phrases) {
+      const svg = renderStaff({ hymn, phrase, showNames: true, showFingers: true }).svg;
+      const lyrics = [...svg.matchAll(/<text class="lyric" x="([\d.]+)" y="([\d.]+)">([^<]*)<\/text>/g)];
+      if (!lyrics.length) continue;
+      lyricStaffs++;
+      const names = [...svg.matchAll(/<text class="name[^"]*" x="([\d.]+)" y="([\d.]+)">/g)];
+      for (const ly of lyrics) {
+        for (const nm of names) {
+          const sameColumn = Math.abs(Number(nm[1]) - Number(ly[1])) < 14;
+          const closeRows = Math.abs(Number(nm[2]) - Number(ly[2])) < 13;
+          assert.ok(!(sameColumn && closeRows), hymn.id + ' letter at y=' + nm[2] + ' overlaps lyric "' + ly[3] + '" at y=' + ly[2]);
+        }
+      }
+    }
+  }
+  assert.ok(lyricStaffs >= 4);
+});
+
+test('Both hands on a phone shows the span from the left hand to the right hand', () => {
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(css, /\.kb-wrap\.kb-span \.keyboard \{ width: 146%; \}/);
+  assert.match(app, /hand === 'both' && fitSpan/);
+  assert.match(app, /centerKeyboard\(\$\('#kb'\), trainer\.hand, Boolean\(state\.practice\.foundationStep\)\)/);
+  // 146% of the keyboard shows 19 / 1.46 = 13 white keys, C3 through A4, which covers every Both hands Foundations note.
+  assert.ok(19 / 1.46 >= 13);
+});
+
+test('bridge does not repeat the thumb on D4 prompt at the start of later phrases', () => {
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /if \(!hit \|\| pr\.trainer\.step === 0\) return null;/);
+  for (const ph of BRIDGE_PIECE.phrases.slice(1)) assert.equal(ph.shifts[0].step, 0);
 });

@@ -74,13 +74,20 @@ function el(tag, attrs = null, ...children) {
   return node;
 }
 
-function centerKeyboard(wrap) {
+function centerKeyboard(wrap, hand = 'rh', fitSpan = false) {
   if (!wrap) return;
-  const target = wrap.querySelector('.target-rh, .target-lh');
-  if (!target || wrap.scrollWidth <= wrap.clientWidth + 2) return;
-  const box = target.getBoundingClientRect();
+  wrap.classList.toggle('kb-span', hand === 'both' && fitSpan);
+  if (wrap.scrollWidth <= wrap.clientWidth + 2) { wrap.scrollLeft = 0; return; }
   const host = wrap.getBoundingClientRect();
-  wrap.scrollLeft += (box.left + box.width / 2) - (host.left + host.width / 2);
+  if (hand === 'both' && fitSpan) {
+    const c3 = wrap.querySelector('[data-midi="48"]');
+    if (c3) { wrap.scrollLeft += c3.getBoundingClientRect().left - host.left; return; }
+  }
+  const targets = [...wrap.querySelectorAll('.target-rh, .target-lh')];
+  if (!targets.length) return;
+  const boxes = targets.map((t) => t.getBoundingClientRect());
+  const mid = (Math.min(...boxes.map((b) => b.left)) + Math.max(...boxes.map((b) => b.right))) / 2;
+  wrap.scrollLeft += mid - (host.left + host.width / 2);
 }
 
 function mountSvg(container, svgString) {
@@ -807,7 +814,7 @@ function currentShiftPrompt() {
   const ph = pr.trainer.phrase;
   const shifts = ph.shifts || [];
   const hit = shifts.find((sh) => sh.step === pr.trainer.step);
-  if (!hit || (pr.trainer.phraseIndex === 0 && pr.trainer.step === 0)) return null;
+  if (!hit || pr.trainer.step === 0) return null;
   const key = pr.trainer.phraseIndex + ':' + pr.trainer.step;
   if (state.shiftAck === key) return null;
   return { key, text: shiftPromptText(hit.position) };
@@ -850,7 +857,7 @@ function refreshPractice() {
     }
   }
   mountSvg($('#kb'), renderKeyboard({ targets: currentTargets(), pressed: state.pressed, showNames: p.showNames, showFingers: p.showFingers }));
-  centerKeyboard($('#kb'));
+  centerKeyboard($('#kb'), trainer.hand, Boolean(state.practice.foundationStep));
   const msgEl = $('#msg');
   if (msgEl) {
     const shift = currentShiftPrompt();

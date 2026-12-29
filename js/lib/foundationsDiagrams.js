@@ -77,7 +77,7 @@ function bench() {
     + text(76, 224, 'bench', 14)
     + text(250, 224, 'piano', 14)
     + text(150, 78, 'level forearm', 14, 'middle', BURG)
-    + text(226, 168, 'elbows slightly forward', 12, 'middle', SAGE), 234);
+    + text(226, 168, 'a little back from the keys', 12, 'middle', SAGE), 234);
 }
 
 function posture() {
@@ -95,7 +95,7 @@ function posture() {
     + limb([[100, 106], [142, 105], [184, 104]], [15, 12, 10], BURG)
     + limb([[184, 104], [196, 99], [204, 103]], [11, 9, 6], BURG)
     + '<circle cx="91" cy="70" r="7" fill="' + SAGE + '"/>'
-    + text(128, 58, 'relaxed shoulders', 14, 'start', SAGE)
+    + text(88, 12, 'relaxed shoulders', 13, 'middle', SAGE)
     + text(76, 224, 'bench', 14)
     + text(250, 224, 'piano', 14), 234);
 }

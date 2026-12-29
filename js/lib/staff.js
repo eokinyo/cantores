@@ -53,6 +53,8 @@ function stem(x, y, up, beats, cls) {
 export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames = true, showFingers = true, loop = false }) {
   const steps = phrase.steps;
   const { xs, width } = layoutX(steps);
+  const hasLyrics = steps.some((s) => s.lyric);
+  const rhNameY = hasLyrics ? 106 : 118;
   const out = [];
   out.push('<svg class="staff" viewBox="0 0 ' + width + ' ' + STAFF_HEIGHT + '" data-min-width="' + Math.round(width * 0.72) + '" role="img" aria-label="' + esc(hymn.title + ', ' + phrase.latin) + '" xmlns="http://www.w3.org/2000/svg">');
   for (const by of [40, 130]) for (let i = 0; i < 5; i++) out.push('<line class="line" x1="8" x2="' + (width - 4) + '" y1="' + (by + i * 10) + '" y2="' + (by + i * 10) + '"/>');
@@ -80,7 +82,7 @@ export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames 
       if (s.rh.note.includes('b') && hymn.keySignature !== -1) out.push('<text class="acc" x="' + (x - 18) + '" y="' + (y + 5) + '">\u266d</text>');
       out.push(head(x, y, s.beats, 'rh' + dim) + stem(x, y, diatonicIndex(s.rh.note) < 34, s.beats, 'rh' + dim));
       if (showFingers) out.push('<text class="finger rh' + dim + '" x="' + x + '" y="24">' + s.rh.finger + '</text>');
-      if (showNames) out.push('<text class="name' + dim + '" x="' + x + '" y="118">' + letterOf(s.rh.note) + '</text>');
+      if (showNames) out.push('<text class="name' + dim + '" x="' + x + '" y="' + rhNameY + '">' + letterOf(s.rh.note) + '</text>');
     }
     if (s.lyric) out.push('<text class="lyric" x="' + x + '" y="121">' + esc(s.lyric) + '</text>');
     if (s.lh) {
