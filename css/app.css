@@ -180,8 +180,9 @@ output { font-variant-numeric: tabular-nums; min-width: 3ch; color: var(--burgun
 .staff .loop-label { font-size: 10px; fill: var(--gold); text-anchor: start; }
 .latin { margin: 0; text-align: center; font-family: var(--serif); color: var(--burgundy); }
 .message { margin: 0; text-align: center; color: var(--ink2); min-height: 1.5em; font-size: .95rem; }
-.kb-wrap { width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
-.keyboard { width: 100%; height: auto; display: block; max-height: 26vh; }
+.kb-wrap { width: 100%; overflow-x: auto; touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none; margin-top: 14px; }
+.foundation-lesson .kb-wrap { margin-top: 16px; }
+.keyboard { width: 100%; height: auto; display: block; }
 .key rect { stroke: #6E6255; stroke-width: 1; }
 .key.white rect { fill: #FFFEFB; }
 .key.black rect { fill: #221C17; }
@@ -224,7 +225,7 @@ output { font-variant-numeric: tabular-nums; min-width: 3ch; color: var(--burgun
   .ptitle { flex-direction: row; align-items: baseline; gap: 8px; }
   .staff { max-height: 33vh; }
   .staff-wrap { padding: 2px; }
-  .keyboard { max-height: 30vh; }
+  .keyboard { width: 210%; max-width: none; }
   .latin { display: none; }
   .message { font-size: .8rem; min-height: 0; }
 }
@@ -255,3 +256,17 @@ output { font-variant-numeric: tabular-nums; min-width: 3ch; color: var(--burgun
 .practice-more > summary { display: inline-block; list-style: none; cursor: pointer; }
 .practice-more > summary::-webkit-details-marker { display: none; }
 .practice-more[open] > .practice-bar { margin-top: 8px; }
+
+.foundations > .btn.primary { margin-bottom: 14px; }
+.chip-legend { margin: 0 0 6px; font-size: 12px; color: var(--ink2); }
+.controls .seg { flex-wrap: wrap; }
+.controls .seg-b { white-space: normal; }
+@media (max-width: 420px) {
+  .foundation-lesson .diagram { max-height: 170px; width: auto; max-width: 100%; margin: 0 auto; }
+}
+@media (max-width: 520px) {
+  .kb-wrap.kb-span .keyboard { width: 146%; }
+}
+@media (max-width: 520px) {
+  .keyboard { width: 210%; max-width: none; }
+}

@@ -59,7 +59,7 @@ export function createStabilizer(holdMs = 70) {
 }
 
 
-export const ONSET_MIN_GAP_MS = 140;
+export const ONSET_MIN_GAP_MS = 160;
 export const ONSET_RISE_DB = 6;
 export const ONSET_RISE_RATIO = Math.pow(10, ONSET_RISE_DB / 20);
 export const ONSET_WINDOW_MS = 46;

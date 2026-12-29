@@ -72,22 +72,32 @@ function bench() {
     + limb([[88, 68], [91, 88], [99, 106]], [18, 16, 15], BURG)
     + limb([[99, 106], [142, 105], [184, 104]], [15, 12, 10], BURG)
     + limb([[184, 104], [196, 99], [204, 103]], [11, 9, 6], BURG)
-    + text(76, 224, 'bench', 15)
-    + text(250, 224, 'piano', 15)
-    + text(158, 82, 'level forearm', 15, 'middle', BURG), 234);
+    + '<path d="M108 124 H132" stroke="' + SAGE + '" stroke-width="2.5" fill="none" stroke-linecap="round"/>'
+    + '<path d="M127 119 L136 124 L127 129" fill="none" stroke="' + SAGE + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
+    + text(76, 224, 'bench', 14)
+    + text(250, 224, 'piano', 14)
+    + text(150, 78, 'level forearm', 14, 'middle', BURG)
+    + text(226, 168, 'a little back from the keys', 12, 'middle', SAGE), 234);
 }
 
 function posture() {
-  return svg('Front view of sitting upright with relaxed shoulders',
-    '<circle cx="160" cy="40" r="18" fill="' + SKIN + '" stroke="' + INK + '" stroke-width="2"/>'
-    + line(160, 58, 160, 132, INK, 3)
-    + '<path d="M118 78 Q160 68 202 78" fill="none" stroke="' + SAGE + '" stroke-width="4" stroke-linecap="round"/>'
-    + line(124, 80, 112, 128, INK, 3)
-    + line(196, 80, 208, 128, INK, 3)
-    + line(160, 132, 132, 188)
-    + line(160, 132, 188, 188)
-    + text(160, 206, 'shoulders relaxed', 16, 'middle', SAGE)
-    + text(248, 48, 'tall', 16, 'middle', BURG), 220);
+  return svg('Side view of a seated player at the piano, sitting tall with relaxed shoulders',
+    '<rect x="18" y="202" width="284" height="4" rx="2" fill="' + FURNITURE + '"/>'
+    + '<path d="M42 144 H112 V154 H42 Z M48 154 H58 V202 H48 Z M98 154 H108 V202 H98 Z" fill="' + FURNITURE + '"/>'
+    + '<path d="M214 58 H292 V202 H282 V114 H214 Z" fill="' + FURNITURE + '"/>'
+    + '<path d="M190 104 H292 V116 H190 Z" fill="#A98F70"/>'
+    + '<circle cx="88" cy="36" r="17" fill="' + FIGURE + '"/>'
+    + limb([[88, 62], [86, 98], [84, 136]], [30, 30, 34], FIGURE)
+    + limb([[84, 138], [112, 140], [140, 142]], [28, 24, 20], FIGURE)
+    + limb([[140, 142], [141, 170], [140, 192]], [20, 17, 13], FIGURE)
+    + limb([[140, 195], [166, 195]], [12, 10], FIGURE)
+    + limb([[90, 68], [94, 88], [100, 106]], [18, 16, 15], BURG)
+    + limb([[100, 106], [142, 105], [184, 104]], [15, 12, 10], BURG)
+    + limb([[184, 104], [196, 99], [204, 103]], [11, 9, 6], BURG)
+    + '<circle cx="91" cy="70" r="7" fill="' + SAGE + '"/>'
+    + text(88, 12, 'relaxed shoulders', 13, 'middle', SAGE)
+    + text(76, 224, 'bench', 14)
+    + text(250, 224, 'piano', 14), 234);
 }
 
 function hand() {
@@ -102,18 +112,34 @@ function hand() {
 }
 
 function fingers() {
-  const nums = (x, order) => order.map((n, i) => {
-    const fx = x + i * 28;
-    return '<rect x="' + fx + '" y="70" width="22" height="78" rx="10" fill="' + SKIN + '" stroke="' + INK + '"/>'
-      + '<circle cx="' + (fx + 11) + '" cy="58" r="12" fill="' + BURG + '"/>'
-      + text(fx + 11, 63, String(n), 15, 'middle', '#fff');
-  }).join('');
-  return svg('Both hands with fingers numbered 1 to 5',
-    nums(18, [5, 4, 3, 2, 1])
-    + nums(168, [1, 2, 3, 4, 5])
-    + text(80, 178, 'left hand', 16)
-    + text(236, 178, 'right hand', 16)
-    + text(160, 202, 'thumb is 1', 15, 'middle', BURG), 214);
+  const hand = (cx, left) => {
+    // Palm down. The thumb points toward the other hand.
+    const dir = left ? 1 : -1;
+    let s = '';
+    s += '<ellipse cx="' + cx + '" cy="118" rx="46" ry="38" fill="' + FIGURE + '"/>';
+    s += '<rect x="' + (cx - 28) + '" y="142" width="56" height="28" rx="12" fill="' + FIGURE + '"/>';
+    const tips = left ? [5, 4, 3, 2] : [2, 3, 4, 5];
+    const lengths = left ? [62, 78, 84, 74] : [74, 84, 78, 62];
+    tips.forEach((n, i) => {
+      const x = cx - 33 + i * 22;
+      const top = 118 - lengths[i];
+      s += '<rect x="' + (x - 8) + '" y="' + top + '" width="16" height="' + (120 - top) + '" rx="8" fill="' + FIGURE + '"/>';
+      s += '<circle cx="' + x + '" cy="' + (top + 12) + '" r="9" fill="' + BURG + '"/>';
+      s += text(x, top + 17, String(n), 12, 'middle', '#fff');
+    });
+    const tx = cx + dir * 52;
+    s += '<ellipse cx="' + tx + '" cy="128" rx="22" ry="12" fill="' + FIGURE + '" transform="rotate(' + (left ? -28 : 28) + ' ' + tx + ' 128)"/>';
+    const nx = cx + dir * 68;
+    s += '<circle cx="' + nx + '" cy="118" r="9" fill="' + BURG + '"/>';
+    s += text(nx, 123, '1', 12, 'middle', '#fff');
+    return s;
+  };
+  return svg('Two hands seen from above, palms down, with fingers numbered 1 to 5 and the thumbs facing each other',
+    hand(78, true)
+    + hand(242, false)
+    + text(78, 196, 'left hand', 15)
+    + text(242, 196, 'right hand', 15)
+    + text(160, 214, 'thumb is 1', 14, 'middle', BURG), 226);
 }
 
 function keys() {
@@ -131,9 +157,9 @@ function keys() {
     const x = left + (i + 1) * ww - 10;
     s += '<rect x="' + x + '" y="48" width="18" height="64" fill="' + INK + '"/>';
   });
-  s += text(left + ww + 8, 36, '2', 16, 'middle', BURG);
-  s += text(left + 4.5 * ww, 36, '3', 16, 'middle', BURG);
-  s += text(left + ww / 2, 176, 'middle C', 16, 'middle', BURG);
+  s += text(left + ww + 8, 36, 'group of 2', 13, 'middle', BURG);
+  s += text(left + 4.5 * ww, 36, 'group of 3', 13, 'middle', BURG);
+  s += text(left + ww / 2 + 8, 176, 'C4 is middle C', 15, 'middle', BURG);
   s += text(200, 196, 'C is left of 2 black keys', 15);
   return svg('Keyboard showing groups of two and three black keys, and middle C', s, 210);
 }

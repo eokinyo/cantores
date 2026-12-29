@@ -129,7 +129,10 @@ const RAW_PIECES = [
     phrases: [
       // True New Britain melody, all four lines, 3/4, with the opening pickup.
       // Notes below C4 are left hand in G position. C4 to G4 are right hand.
-      { label: 'Line 1', melody: 'G3(q,5) | C4(h,1) E4(e,3) C4(e,1) | E4(h,3) D4(q,2) | C4(h,1) A3(q,4) | G3(h,5) G3(q,5) | C4(h,1) E4(e,3) C4(e,1) | E4(h,3) D4(q,2) | C4(q,1) G4(h,5) | E4(e,3) G4(e,5) G4(h,5) | E4(q,3) G4(e,5) E4(e,3) C4(q,1) | A3(e,4) C4(e,1) C4(q,1) D4(q,2) | C4(h,1) A3(q,4) | G3(h,5) G3(q,5) | C4(h,1) E4(e,3) C4(e,1) | E4(h,3) D4(q,2) | C4(dh,1)' },
+      { label: 'Line 1', melody: 'G3(q,5) | C4(h,1) E4(e,3) C4(e,1) | E4(h,3) D4(q,2) | C4(h,1) A3(q,4) | G3(h,5) G3(q,5)' },
+      { label: 'Line 2', melody: 'C4(h,1) E4(e,3) C4(e,1) | E4(h,3) D4(q,2) | C4(q,1) G4(h,5)' },
+      { label: 'Line 3', melody: 'E4(e,3) G4(e,5) G4(h,5) | E4(q,3) G4(e,5) E4(e,3) C4(q,1) | A3(e,4) C4(e,1) C4(q,1) D4(q,2) | C4(h,1) A3(q,4) | G3(h,5) G3(q,5)' },
+      { label: 'Line 4', melody: 'C4(h,1) E4(e,3) C4(e,1) | E4(h,3) D4(q,2) | C4(dh,1)' },
     ],
   },
 ];
@@ -141,10 +144,10 @@ const BRIDGE = {
   sourceNote: "Sicilian Mariners' Hymn, traditional",
   publicDomain: true, adaptation: 'simplified',
   phrases: [
-    { label: 'Phrase 1', melody: 'G4(h,4) A4(h,5) | G4.(dq,4) F4(e,3) E4(q,2) F4(q,3) | G4(h,4) A4(h,5) | G4.(dq,4) F4(e,3) E4(q,2) F4(q,3)', shifts: [{ step: 1, position: 'D4' }, { step: 2, position: 'C4' }, { step: 7, position: 'D4' }, { step: 8, position: 'C4' }] },
-    { label: 'Phrase 2', melody: 'G4(h,3) G4(h,3) | A4(h,5) A4(q,5) A4(q,5) | A4(h,5) A4(h,5) | G4(w,4)', shifts: [{ step: 2, position: 'D4' }, { step: 7, position: 'C4' }] },
-    { label: 'Phrase 3', melody: 'D4.(dq,2) E4(e,3) D4(q,2) E4(q,3) | F4(h,4) F4(h,4) | E4.(dq,3) F4(e,4) E4(q,3) F4(q,4) | G4(h,5) G4(h,5)' },
-    { label: 'Phrase 4', melody: 'A4(q,5) G4(q,4) A4(q,5) G4(q,4) | A4(q,5) G4(q,4) F4(q,3) E4(q,2) | F4(h,3) D4(h,1) | C4(w,1)', shifts: [{ step: 0, position: 'D4' }, { step: 5, position: 'C4' }] },
+    { label: 'Phrase 1', melody: 'G4(h,4) A4(h,5) | G4.(dq,4) F4(e,3) E4(q,2) F4(q,3) | G4(h,4) A4(h,5) | G4.(dq,4) F4(e,3) E4(q,2) F4(q,3)', shifts: [{ step: 0, position: 'D4' }] },
+    { label: 'Phrase 2', melody: 'G4(h,3) G4(h,3) | A4(h,5) A4(q,5) A4(q,5) | A4(h,5) A4(h,5) | G4(w,4)', shifts: [{ step: 0, position: 'D4' }] },
+    { label: 'Phrase 3', melody: 'D4.(dq,2) E4(e,3) D4(q,2) E4(q,3) | F4(h,4) F4(h,4) | E4.(dq,3) F4(e,4) E4(q,3) F4(q,4) | G4(h,5) G4(h,5)', shifts: [{ step: 0, position: 'D4' }] },
+    { label: 'Phrase 4', melody: 'A4(q,5) G4(q,4) A4(q,5) G4(q,4) | A4(q,5) G4(q,4) F4(q,3) E4(q,2) | F4(h,3) D4(h,1) | C4(w,1)', shifts: [{ step: 0, position: 'D4' }, { step: 8, position: 'C4' }] },
   ],
 };
 
