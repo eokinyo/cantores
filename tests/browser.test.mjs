@@ -24,6 +24,8 @@ test('browser at 360 px: controls have at least 8 px of horizontal padding and l
     const url = new URL(req.url, 'http://localhost');
     const file = path.resolve(ROOT, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
     if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); res.end(); return; }
+    // The app reloads when its service worker first takes control of the page.
+    if (url.pathname === '/sw.js') { res.writeHead(404); res.end(); return; }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); res.end(); return; }
       res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
@@ -91,57 +93,66 @@ test('browser at 360 px: controls have at least 8 px of horizontal padding and l
     for (const width of [360, 399, 400]) {
       await call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: true });
       for (const screen of ['hot_cross_buns_rh', 'bridge_o_sanctissima', 'amazing_grace_shared', 'hymn']) {
-        await load();
-        await evaluate('(' + function (name) {
-          if (name === 'hymn') {
-            document.querySelector('[data-hymn="alma-redemptoris"]').click();
-            document.querySelector('[data-action="next"]').click();
-          } else {
-            document.querySelector('[data-foundation="' + name + '"]').click();
-          }
-        }.toString() + ')(' + JSON.stringify(screen) + ')');
-        const result = await evaluate('(' + function () {
-          const controls = [...document.querySelectorAll('.practice button, .practice summary, .practice select, .practice .shared-hands')]
-            .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
-          const measured = controls.map((e) => {
-            const css = getComputedStyle(e);
-            let left = parseFloat(css.paddingLeft);
-            let right = parseFloat(css.paddingRight);
-            const box = e.getBoundingClientRect();
-            const range = document.createRange();
-            range.selectNodeContents(e);
-            const text = range.getBoundingClientRect();
-            if (e.tagName !== 'SELECT' && text.width) {
-              left = Math.min(left, text.left - box.left - parseFloat(css.borderLeftWidth));
-              right = Math.min(right, box.right - text.right - parseFloat(css.borderRightWidth));
+        const measure = async () => {
+          await load();
+          await evaluate('(' + function (name) {
+            if (name === 'hymn') {
+              document.querySelector('[data-hymn="alma-redemptoris"]').click();
+              document.querySelector('[data-action="next"]').click();
+            } else {
+              document.querySelector('[data-foundation="' + name + '"]').click();
             }
-            return { text: e.textContent.trim(), left, right };
-          });
-          const mode = getComputedStyle(document.querySelector('.controls [aria-label="Mode"]'));
-          let minLetter = Infinity;
-          let overlaps = 0;
-          let lyricStaffs = 0;
-          for (const svg of document.querySelectorAll('#staff svg.has-lyrics')) {
-            lyricStaffs++;
-            for (const name of svg.querySelectorAll('.name')) {
-              minLetter = Math.min(minLetter, parseFloat(getComputedStyle(name).fontSize) * svg.getScreenCTM().a);
-            }
-            for (const step of svg.querySelectorAll('.step')) {
-              const lyric = step.querySelector('.lyric');
-              if (!lyric) continue;
-              const a = lyric.getBoundingClientRect();
-              for (const other of step.querySelectorAll('.name, .head')) {
-                const b = other.getBoundingClientRect();
-                if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) overlaps++;
+          }.toString() + ')(' + JSON.stringify(screen) + ')');
+          return await evaluate('(' + function () {
+            const controls = [...document.querySelectorAll('.practice button, .practice summary, .practice select, .practice .shared-hands')]
+              .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
+            const measured = controls.map((e) => {
+              const css = getComputedStyle(e);
+              let left = parseFloat(css.paddingLeft);
+              let right = parseFloat(css.paddingRight);
+              const box = e.getBoundingClientRect();
+              const range = document.createRange();
+              range.selectNodeContents(e);
+              const text = range.getBoundingClientRect();
+              if (e.tagName !== 'SELECT' && text.width) {
+                left = Math.min(left, text.left - box.left - parseFloat(css.borderLeftWidth));
+                right = Math.min(right, box.right - text.right - parseFloat(css.borderRightWidth));
+              }
+              return { text: e.textContent.trim(), left, right };
+            });
+            const mode = getComputedStyle(document.querySelector('.controls [aria-label="Mode"]'));
+            let minLetter = Infinity;
+            let overlaps = 0;
+            let lyricStaffs = 0;
+            for (const svg of document.querySelectorAll('#staff svg.has-lyrics')) {
+              lyricStaffs++;
+              for (const name of svg.querySelectorAll('.name')) {
+                minLetter = Math.min(minLetter, parseFloat(getComputedStyle(name).fontSize) * svg.getScreenCTM().a);
+              }
+              for (const step of svg.querySelectorAll('.step')) {
+                const lyric = step.querySelector('.lyric');
+                if (!lyric) continue;
+                const a = lyric.getBoundingClientRect();
+                for (const other of step.querySelectorAll('.name, .head')) {
+                  const b = other.getBoundingClientRect();
+                  if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) overlaps++;
+                }
               }
             }
-          }
-          return {
-            measured, flexGrow: mode.flexGrow, flexShrink: mode.flexShrink,
-            overflow: document.documentElement.scrollWidth > innerWidth,
-            minLetter: Number.isFinite(minLetter) ? minLetter : null, overlaps, lyricStaffs,
-          };
-        }.toString() + ')()');
+            return {
+              measured, flexGrow: mode.flexGrow, flexShrink: mode.flexShrink,
+              overflow: document.documentElement.scrollWidth > innerWidth,
+              minLetter: Number.isFinite(minLetter) ? minLetter : null, overlaps, lyricStaffs,
+            };
+          }.toString() + ')()');
+        };
+        let result;
+        try {
+          result = await measure();
+        } catch (err) {
+          if (!/navigated or closed|Execution context was destroyed|Cannot find context/.test(err.message)) throw err;
+          result = await measure();
+        }
         const label = width + ' px, ' + screen;
         assert.ok(result.measured.length >= 3, label);
         for (const c of result.measured) {
@@ -165,6 +176,10 @@ test('browser at 360 px: controls have at least 8 px of horizontal padding and l
     }
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(profile, { recursive: true, force: true });
+    try {
+      await fs.promises.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // A leftover temporary profile must not fail the test.
+    }
   }
 });
