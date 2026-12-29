@@ -4,8 +4,8 @@ import { LESSONS, LESSON_MINUTES, getLesson } from './data/lessons.js';
 import { initAudio, noteOn, noteOff, playNote, stopAll } from './lib/audio.js';
 import { initMidi, midiSupported } from './lib/midi.js';
 import { startMic } from './lib/pitch.js';
-import { renderStaff } from './lib/staff.js';
-import { renderKeyboard, attachKeyboard } from './lib/keyboard.js';
+import { renderStaff, renderStaffSystems } from './lib/staff.js';
+import { renderKeyboard, attachKeyboard, keyboardWindow } from './lib/keyboard.js';
 import { Trainer, TEMPO_LADDER, findWeakBarRange, requiredNotes } from './lib/trainer.js';
 import { createProgress, dayKey } from './lib/progress.js';
 import { getStatusPillState, createUpdateBannerController } from './lib/status.js';
@@ -74,20 +74,68 @@ function el(tag, attrs = null, ...children) {
   return node;
 }
 
-function centerKeyboard(wrap, hand = 'rh', fitSpan = false) {
-  if (!wrap) return;
-  wrap.classList.toggle('kb-span', hand === 'both' && fitSpan);
-  if (wrap.scrollWidth <= wrap.clientWidth + 2) { wrap.scrollLeft = 0; return; }
+function hideEdgeKeys(wrap) {
   const host = wrap.getBoundingClientRect();
-  if (hand === 'both' && fitSpan) {
-    const c3 = wrap.querySelector('[data-midi="48"]');
-    if (c3) { wrap.scrollLeft += c3.getBoundingClientRect().left - host.left; return; }
+  for (const key of wrap.querySelectorAll('.key.black')) {
+    const b = key.getBoundingClientRect();
+    const clipped = (b.left < host.left - 0.6 && b.right > host.left + 0.6)
+      || (b.right > host.right + 0.6 && b.left < host.right - 0.6);
+    key.style.visibility = clipped ? 'hidden' : '';
+  }
+}
+
+function isPhoneLayout() {
+  return window.matchMedia('(max-width: 520px), (max-height: 500px) and (orientation: landscape)').matches;
+}
+
+// Remember the keyboard position across redraws, including redraws caused by touches.
+let keyboardView = null;
+
+function saveKeyboardView(wrap) {
+  if (wrap && keyboardView) {
+    keyboardView.scroll = wrap.scrollLeft;
+  }
+}
+
+function centerKeyboard(wrap, hand = 'rh', fitSpan = false, next = null, owner = null) {
+  if (!wrap) return;
+  const svg = wrap.querySelector('.keyboard');
+  if (!svg) return;
+  if (!isPhoneLayout()) {
+    keyboardView = null;
+    svg.style.width = '';
+    wrap.scrollLeft = 0;
+    for (const key of wrap.querySelectorAll('.key.black')) key.style.visibility = '';
+    return;
   }
   const targets = [...wrap.querySelectorAll('.target-rh, .target-lh')];
-  if (!targets.length) return;
-  const boxes = targets.map((t) => t.getBoundingClientRect());
-  const mid = (Math.min(...boxes.map((b) => b.left)) + Math.max(...boxes.map((b) => b.right))) / 2;
-  wrap.scrollLeft += mid - (host.left + host.width / 2);
+  const preferred = targets.find((k) => k.classList.contains('target-rh')) || targets[0];
+  const focus = next ?? (preferred ? Number(preferred.dataset.midi) : null);
+  const w = keyboardWindow({ available: wrap.clientWidth, targets: targets.map((t) => Number(t.dataset.midi)), next: focus });
+  svg.style.width = (100 * w.total / w.count) + '%';
+  const signature = JSON.stringify([targets.map((t) => Number(t.dataset.midi)), focus, hand, wrap.clientWidth]);
+  if (keyboardView && keyboardView.owner === owner && keyboardView.signature === signature) {
+    wrap.scrollLeft = keyboardView.scroll;
+  } else {
+    wrap.scrollLeft = w.start * wrap.clientWidth / w.count;
+  }
+  keyboardView = { owner, signature, scroll: wrap.scrollLeft };
+  hideEdgeKeys(wrap);
+  if (!wrap.dataset.edgeListening) {
+    wrap.dataset.edgeListening = '1';
+    wrap.addEventListener('scroll', () => {
+      if (isPhoneLayout()) hideEdgeKeys(wrap);
+    }, { passive: true });
+    wrap.addEventListener('scrollend', () => {
+      if (!isPhoneLayout()) return;
+      const kb = wrap.querySelector('.keyboard');
+      if (!kb) return;
+      const keyWidth = kb.getBoundingClientRect().width / 19;
+      const snapped = Math.round(wrap.scrollLeft / keyWidth) * keyWidth;
+      if (Math.abs(snapped - wrap.scrollLeft) > 0.6) wrap.scrollLeft = snapped;
+      hideEdgeKeys(wrap);
+    });
+  }
 }
 
 function mountSvg(container, svgString) {
@@ -248,9 +296,9 @@ function buildPracticeView() {
     : el(
       'div',
       { class: 'seg', role: 'group', 'aria-label': 'Hands' },
-      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'rh' }, 'aria-pressed': String(trainer.hand === 'rh') }, 'Right hand'),
-      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'lh' }, 'aria-pressed': String(trainer.hand === 'lh') }, 'Left hand'),
-      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'both' }, 'aria-pressed': String(trainer.hand === 'both') }, 'Both hands')
+      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'rh' }, 'aria-pressed': String(trainer.hand === 'rh') }, 'Right', el('span', { class: 'hand-word' }, ' hand')),
+      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'lh' }, 'aria-pressed': String(trainer.hand === 'lh') }, 'Left', el('span', { class: 'hand-word' }, ' hand')),
+      el('button', { type: 'button', class: 'seg-b', dataset: { hand: 'both' }, 'aria-pressed': String(trainer.hand === 'both') }, 'Both', el('span', { class: 'hand-word' }, ' hands'))
     );
 
   const tempoLadder = el(
@@ -339,7 +387,7 @@ function buildPracticeView() {
 
   const navBtns = el(
     'div',
-    { class: 'row tight' },
+    { class: pr.foundationStep ? 'row tight' : 'row tight hymn-nav' },
     el('button', { type: 'button', class: 'btn small', dataset: { action: 'prev' }, 'aria-label': 'Previous phrase' }, '‹'),
     el('button', { type: 'button', class: 'btn small', dataset: { action: 'next' }, 'aria-label': 'Next phrase' }, '›'),
     el('button', { type: 'button', class: 'btn small', dataset: { action: 'names' }, 'aria-pressed': String(p.showNames) }, 'Names'),
@@ -383,7 +431,7 @@ function buildPracticeView() {
         pr.foundationStep ? null : hymnSelect
       )
     ),
-    el('div', { class: 'controls' }, modeSeg, handSeg, pr.foundationStep ? foundationNav : navBtns),
+    el('div', { class: 'controls' + (pr.foundationStep ? '' : ' controls-hymn') }, modeSeg, handSeg, pr.foundationStep ? foundationNav : navBtns),
     pr.foundationStep
       ? el('details', {
           class: 'practice-more',
@@ -396,6 +444,7 @@ function buildPracticeView() {
           el('summary', { class: 'btn small' }, 'More'),
           el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup, foundationMoreNav))
       : el('div', { class: 'practice-bar' }, tempoLadder, abLoopGroup),
+    bridgeHands ? el('p', { class: 'bridge-intro' }, 'Right hand melody. Start with your thumb on D4, the D just right of middle C, so neighbouring notes use neighbouring fingers.') : null,
     el('div', { class: 'staff-wrap', id: 'staff' }),
     el('p', { class: 'latin' }, el('em', { id: 'latin-text' }, ph.latin)),
     el('p', { class: 'message', id: 'msg' }, message),
@@ -648,7 +697,8 @@ function buildFoundationsPath() {
       { class: 'path-section' },
       el('h2', null, sec.name),
       sec.name === 'Starter pieces'
-        ? el('div', null, el('p', { class: 'chip-legend' }, '– skipped'), el('ol', { class: 'path-list' }, PIECES.map((piece) => el('li', { class: 'card piece-row' },
+        ? el('div', null, PIECES.some((piece) => (piece.shared ? ['shared'] : ['rh', 'lh', 'both']).some((hand) => statusOf(f, piece.id + '_' + hand) === 'skipped'))
+          ? el('p', { class: 'chip-legend' }, '– skipped') : null, el('ol', { class: 'path-list' }, PIECES.map((piece) => el('li', { class: 'card piece-row' },
             el('span', { class: 'lt' }, piece.title + (piece.adaptation ? ' · ' + piece.adaptation : '')),
             el('div', { class: 'chips' }, (piece.shared ? ['shared'] : ['rh', 'lh', 'both']).map((hand) => {
               const id = piece.id + '_' + hand;
@@ -698,7 +748,7 @@ function buildFoundationLesson(id) {
   const lesson = getStage0(id);
   const check = lesson.check;
   const lc = state.lessonCheck;
-  const diagramHost = el('div', { class: 'diagram-wrap', id: 'diagram' });
+  const diagramHost = el('div', { class: 'diagram-wrap diagram-' + lesson.diagram, id: 'diagram' });
   const ticks = check.type === 'self'
     ? check.items
     : (check.confirmFingers ? [check.confirmText] : []);
@@ -798,7 +848,7 @@ function openFoundationPiece(step) {
     barB: Math.min(2, trainer.totalBars),
     startedAt: Date.now(),
     message: step.kind === 'bridge'
-      ? 'Right hand melody. Start with your thumb on D4, so neighbouring notes use neighbouring fingers.'
+      ? 'Play the highlighted key. The music waits for you.'
       : 'Play the highlighted key. The music waits for you.',
   };
   state.lastActivity = Date.now();
@@ -845,19 +895,33 @@ function refreshPractice() {
   const p = progress.prefs;
   const ph = trainer.phrase;
   const cur = trainer.done ? ph.steps.length : trainer.step;
-  const r = renderStaff({ hymn, phrase: ph, current: cur, hand: trainer.hand, showNames: p.showNames, showFingers: p.showFingers, loop: trainer.loop });
   const st = $('#staff');
-  const svg = mountSvg(st, r.svg);
-  if (svg && st) {
-    const xi = r.xs[Math.min(cur, r.xs.length - 1)];
-    const rectW = svg.getBoundingClientRect().width;
-    if (rectW > 0 && r.width > 0) {
-      const scale = rectW / r.width;
-      st.scrollLeft = Math.max(0, xi * scale - st.clientWidth / 2);
+  const staffOpts = { hymn, phrase: ph, current: cur, hand: trainer.hand, showNames: p.showNames, showFingers: p.showFingers, loop: trainer.loop };
+  if (st && window.matchMedia('(max-width: 520px)').matches) {
+    const style = getComputedStyle(st);
+    const available = st.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const systems = renderStaffSystems(staffOpts, available).svg;
+    const doc = new DOMParser().parseFromString('<div xmlns="http://www.w3.org/1999/xhtml">' + systems + '</div>', 'text/html');
+    st.replaceChildren(...[...doc.querySelectorAll('svg')].map((node) => document.importNode(node, true)));
+    st.classList.add('staff-systems');
+    st.scrollLeft = 0;
+  } else {
+    const r = renderStaff(staffOpts);
+    if (st) st.classList.remove('staff-systems');
+    const svg = mountSvg(st, r.svg);
+    if (svg && st) {
+      const xi = r.xs[Math.min(cur, r.xs.length - 1)];
+      const rectW = svg.getBoundingClientRect().width;
+      if (rectW > 0 && r.width > 0) {
+        const scale = rectW / r.width;
+        st.scrollLeft = Math.max(0, xi * scale - st.clientWidth / 2);
+      }
     }
   }
-  mountSvg($('#kb'), renderKeyboard({ targets: currentTargets(), pressed: state.pressed, showNames: p.showNames, showFingers: p.showFingers }));
-  centerKeyboard($('#kb'), trainer.hand, Boolean(state.practice.foundationStep));
+  const kb = $('#kb');
+  if (kb && kb.querySelector('.keyboard')) saveKeyboardView(kb);
+  mountSvg(kb, renderKeyboard({ targets: currentTargets(), pressed: state.pressed, showNames: p.showNames, showFingers: p.showFingers }));
+  centerKeyboard(kb, trainer.hand, Boolean(state.practice.foundationStep), trainer.required.find((n) => !trainer.matched.has(n)) ?? null, state.practice);
   const msgEl = $('#msg');
   if (msgEl) {
     const shift = currentShiftPrompt();
@@ -1049,18 +1113,20 @@ function render() {
   document.body.classList.toggle('in-practice', inPractice);
   renderStatusStrip();
   if (inPractice) {
+    saveKeyboardView(main.querySelector('#kb'));
     main.replaceChildren(buildPracticeView());
     refreshPractice();
     return;
   }
   if (state.tab === 'foundations') {
     if (state.foundationId && getStage0(state.foundationId)) {
+      saveKeyboardView(main.querySelector('#kb'));
       const view = buildFoundationLesson(state.foundationId);
       main.replaceChildren(view);
       mountSvg(view.querySelector('#diagram'), renderDiagram(getStage0(state.foundationId).diagram));
       if (view.querySelector('#kb')) {
         mountSvg(view.querySelector('#kb'), renderKeyboard({ targets: lessonTargets(), pressed: state.pressed, showNames: true, showFingers: true }));
-        centerKeyboard(view.querySelector('#kb'));
+        centerKeyboard(view.querySelector('#kb'), 'rh', false, null, state.lessonCheck);
       }
       return;
     }
@@ -1304,6 +1370,18 @@ attachKeyboard(document.getElementById('main'), {
   onUp: (m) => handleNoteOff(m, true),
 });
 
+let lastLayoutSize = window.innerWidth + ':' + window.innerHeight;
+window.addEventListener('resize', () => {
+  const size = window.innerWidth + ':' + window.innerHeight;
+  if (size === lastLayoutSize) return;
+  lastLayoutSize = size;
+  if (state.tab === 'practice' && state.practice) refreshPractice();
+  else if (state.foundationId && document.querySelector('.foundation-lesson #kb')) {
+    const kb = document.querySelector('.foundation-lesson #kb');
+    saveKeyboardView(kb);
+    centerKeyboard(kb, 'rh', false, null, state.lessonCheck);
+  }
+});
 window.addEventListener('online', () => { state.online = true; renderStatusStrip(); });
 window.addEventListener('offline', () => { state.online = false; renderStatusStrip(); });
 

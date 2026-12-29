@@ -5,6 +5,6 @@
   "type": "module",
   "description": "Offline Catholic sacred hymn piano trainer PWA",
   "scripts": {
-    "test": "node tests/validate.mjs && node --test tests/stage3c.test.mjs tests/foundations.test.mjs"
+    "test": "node tests/validate.mjs && node --test tests/stage3c.test.mjs tests/foundations.test.mjs tests/browser.test.mjs"
   }
 }

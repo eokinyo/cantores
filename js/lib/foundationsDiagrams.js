@@ -10,10 +10,10 @@ const SKIN = '#F3E6D4';
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 }
-function svg(label, body, h = 210) {
-  return '<svg class="diagram" viewBox="0 0 320 ' + h + '" role="img" aria-label="' + esc(label) + '" xmlns="http://www.w3.org/2000/svg">'
+function svg(label, body, h = 210, top = 0) {
+  return '<svg class="diagram" viewBox="0 ' + (-top) + ' 320 ' + (h + top) + '" role="img" aria-label="' + esc(label) + '" xmlns="http://www.w3.org/2000/svg">'
     + '<title>' + esc(label) + '</title><desc>' + esc(label) + '</desc>'
-    + '<rect width="320" height="' + h + '" fill="' + CREAM + '"/>' + body + '</svg>';
+    + '<rect width="320" height="' + (h + top) + '"' + (top ? ' y="' + (-top) + '"' : '') + ' fill="' + CREAM + '"/>' + body + '</svg>';
 }
 function text(x, y, s, size = 16, anchor = 'middle', fill = INK) {
   return '<text x="' + x + '" y="' + y + '" font-size="' + size + '" text-anchor="' + anchor + '" fill="' + fill + '" font-family="system-ui, sans-serif">' + s + '</text>';
@@ -72,12 +72,13 @@ function bench() {
     + limb([[88, 68], [91, 88], [99, 106]], [18, 16, 15], BURG)
     + limb([[99, 106], [142, 105], [184, 104]], [15, 12, 10], BURG)
     + limb([[184, 104], [196, 99], [204, 103]], [11, 9, 6], BURG)
-    + '<path d="M108 124 H132" stroke="' + SAGE + '" stroke-width="2.5" fill="none" stroke-linecap="round"/>'
-    + '<path d="M127 119 L136 124 L127 129" fill="none" stroke="' + SAGE + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
-    + text(76, 224, 'bench', 14)
-    + text(250, 224, 'piano', 14)
-    + text(150, 78, 'level forearm', 14, 'middle', BURG)
-    + text(226, 168, 'a little back from the keys', 12, 'middle', SAGE), 234);
+    + '<path d="M174 137 H266" stroke="' + SAGE + '" stroke-width="2.5" fill="none" stroke-linecap="round"/>'
+    + '<path d="M259 131 L270 137 L259 143 M181 131 L170 137 L181 143" fill="none" stroke="' + SAGE + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
+    + text(76, 226, 'bench', 17)
+    + text(250, 226, 'piano', 17)
+    + text(158, 76, 'level forearm', 15, 'middle', BURG)
+    + text(218, 160, 'a little back', 17, 'middle', SAGE)
+    + text(218, 179, 'from the keys', 17, 'middle', SAGE), 234);
 }
 
 function posture() {
@@ -95,9 +96,9 @@ function posture() {
     + limb([[100, 106], [142, 105], [184, 104]], [15, 12, 10], BURG)
     + limb([[184, 104], [196, 99], [204, 103]], [11, 9, 6], BURG)
     + '<circle cx="91" cy="70" r="7" fill="' + SAGE + '"/>'
-    + text(88, 12, 'relaxed shoulders', 13, 'middle', SAGE)
-    + text(76, 224, 'bench', 14)
-    + text(250, 224, 'piano', 14), 234);
+    + text(88, 13, 'relaxed shoulders', 14, 'middle', SAGE)
+    + text(76, 226, 'bench', 17)
+    + text(250, 226, 'piano', 17), 234, 4);
 }
 
 function hand() {
@@ -157,10 +158,10 @@ function keys() {
     const x = left + (i + 1) * ww - 10;
     s += '<rect x="' + x + '" y="48" width="18" height="64" fill="' + INK + '"/>';
   });
-  s += text(left + ww + 8, 36, 'group of 2', 13, 'middle', BURG);
-  s += text(left + 4.5 * ww, 36, 'group of 3', 13, 'middle', BURG);
-  s += text(left + ww / 2 + 8, 176, 'C4 is middle C', 15, 'middle', BURG);
-  s += text(200, 196, 'C is left of 2 black keys', 15);
+  s += text(left + ww + 8, 36, 'group of 2', 15, 'middle', BURG);
+  s += text(left + 4.5 * ww, 36, 'group of 3', 15, 'middle', BURG);
+  s += text(left, 181, 'C4 is middle C', 16, 'start', BURG);
+  s += text(200, 201, 'C is left of 2 black keys', 15);
   return svg('Keyboard showing groups of two and three black keys, and middle C', s, 210);
 }
 

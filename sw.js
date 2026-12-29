@@ -1,5 +1,5 @@
 // Versioned offline cache: precache the app shell, cache-first, explicit SKIP_WAITING for calm 1-tap refresh.
-const VERSION = 'cantores-v1.3.0';
+const VERSION = 'cantores-v1.3.1';
 const ASSETS = [
   './',
   './index.html',
