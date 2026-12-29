@@ -265,8 +265,53 @@ output { font-variant-numeric: tabular-nums; min-width: 3ch; color: var(--burgun
   .foundation-lesson .diagram { max-height: 170px; width: auto; max-width: 100%; margin: 0 auto; }
 }
 @media (max-width: 520px) {
-  .kb-wrap.kb-span .keyboard { width: 146%; }
-}
-@media (max-width: 520px) {
   .keyboard { width: 210%; max-width: none; }
+}
+
+.bridge-intro { margin: 0; }
+.foundation-lesson .diagram { max-height: 220px; width: auto; max-width: 100%; margin: 0 auto; }
+@media (max-width: 520px) {
+  .foundation-lesson .diagram-bench .diagram,
+  .foundation-lesson .diagram-posture .diagram { max-height: 150px; }
+  .foundation-lesson .diagram-keys .diagram { max-height: none; width: 100%; }
+  .foundation-lesson h1 { margin-bottom: 4px; }
+  .foundation-lesson > p { margin: 8px 0; }
+  .foundation-lesson .diagram-wrap { margin: 6px 0 10px; }
+
+  .practice { gap: 6px; }
+  .practice .controls { display: flex; flex-wrap: nowrap; gap: 4px; width: 100%; }
+  .practice .controls .seg { flex-wrap: nowrap; padding: 2px; min-width: 0; }
+  .practice .controls .seg-b { padding: 3px 2px; font-size: 12px; line-height: 1.15; min-height: 32px; flex: 1 1 auto; }
+  .practice .controls .seg[aria-label="Hands"] { flex: 1 1 auto; }
+  .practice .controls .row { flex-wrap: nowrap; gap: 3px; }
+  .practice .controls .hymn-nav { display: contents; }
+  .practice .controls.controls-hymn { flex-wrap: wrap; }
+  .practice .controls [data-action="prev"],
+  .practice .controls [data-action="next"],
+  .practice .controls [data-action="names"] { order: 2; }
+  .practice .controls .btn.small { padding: 3px 5px; font-size: 12px; min-height: 32px; }
+  .practice .controls .shared-hands { padding: 3px 5px; font-size: 12px; align-items: center; justify-content: center; text-align: center; }
+  .practice-more > summary { min-height: 28px; padding: 2px 9px; line-height: 1.4; }
+  .practice-more { align-self: flex-start; }
+  .practice-more[open] { align-self: stretch; }
+
+  .staff-wrap.staff-systems { overflow-x: hidden; scroll-behavior: auto; }
+  .staff-systems .staff { width: 100%; min-width: 0; max-width: 100%; max-height: none; height: auto; }
+  .staff-systems .staff + .staff { margin-top: 6px; }
+  .staff-systems .staff .name, .staff-systems .staff .finger { font-size: 14px; }
+  .staff-systems .staff .lyric { font-size: 13px; }
+
+  .kb-wrap { scroll-snap-type: x mandatory; }
+  .kb-wrap .key.white { scroll-snap-align: start; scroll-snap-stop: normal; }
+  .controls-hymn .seg[aria-label="Hands"] { flex: 1 1 0; }
+  .staff-systems .staff.has-lyrics .name { font-size: 12px; }
+  .practice .controls.controls-hymn::before { content: ""; order: 1; flex: 0 0 100%; height: 0; margin-bottom: -4px; }
+  .practice .controls .seg[aria-label="Hands"] .seg-b { flex: 1 1 0; min-width: 0; text-align: center; }
+  .practice .controls .hand-word { display: block; }
+}
+@media (max-width: 420px) {
+  .foundation-lesson .diagram { max-height: 170px; }
+  .foundation-lesson .diagram-bench .diagram,
+  .foundation-lesson .diagram-posture .diagram { max-height: 150px; }
+  .foundation-lesson .diagram-keys .diagram { max-height: none; }
 }

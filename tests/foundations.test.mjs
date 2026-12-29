@@ -621,7 +621,7 @@ test('bridge fingering never uses one finger for two neighbouring pitches in a r
     }
   }
   const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
-  assert.match(app, /Start with your thumb on D4/);
+  assert.match(app, /Start with your thumb on D4, the D just right of middle C/);
 });
 
 test('lesson diagrams name middle C as C4 and show hand silhouettes', () => {
@@ -635,13 +635,18 @@ test('lesson diagrams name middle C as C4 and show hand silhouettes', () => {
   const fingers = renderDiagram('fingers');
   assert.match(fingers, /palms down/);
   const bench = renderDiagram('bench');
-  assert.match(bench, /a little back from the keys/);
+  assert.match(bench, /a little back<\/text>.*from the keys/);
 });
 
 import { renderStaff } from '../js/lib/staff.js';
 
 test('note letters never overlap the lyrics on any piece', () => {
-  const pieces = [...HYMNS];
+  const pieces = [...new Set([
+    ...HYMNS,
+    ...PIECES.flatMap((piece) => Object.values(piece.variants)),
+    BRIDGE_PIECE,
+    ...PATH.filter((step) => step.kind !== 'lesson').map(variantFor),
+  ])];
   let lyricStaffs = 0;
   for (const hymn of pieces) {
     for (const phrase of hymn.phrases) {
@@ -662,18 +667,143 @@ test('note letters never overlap the lyrics on any piece', () => {
   assert.ok(lyricStaffs >= 4);
 });
 
-test('Both hands on a phone shows the span from the left hand to the right hand', () => {
-  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
-  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
-  assert.match(css, /\.kb-wrap\.kb-span \.keyboard \{ width: 146%; \}/);
-  assert.match(app, /hand === 'both' && fitSpan/);
-  assert.match(app, /centerKeyboard\(\$\('#kb'\), trainer\.hand, Boolean\(state\.practice\.foundationStep\)\)/);
-  // 146% of the keyboard shows 19 / 1.46 = 13 white keys, C3 through A4, which covers every Both hands Foundations note.
-  assert.ok(19 / 1.46 >= 13);
-});
-
 test('bridge does not repeat the thumb on D4 prompt at the start of later phrases', () => {
   const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
   assert.match(app, /if \(!hit \|\| pr\.trainer\.step === 0\) return null;/);
   for (const ph of BRIDGE_PIECE.phrases.slice(1)) assert.equal(ph.shifts[0].step, 0);
+});
+
+import { requiredNotes } from '../js/lib/trainer.js';
+import { keyLayout, keyboardWindow } from '../js/lib/keyboard.js';
+import { variantFor } from '../js/data/foundations.js';
+import { renderStaffSystems } from '../js/lib/staff.js';
+
+function keyboardCases(visit) {
+  const pieces = [
+    ...HYMNS,
+    ...PATH.filter((step) => step.kind !== 'lesson').map(variantFor),
+  ];
+  for (const viewport of [360, 399, 400]) {
+    const available = viewport - 24;
+    for (const hymn of pieces) for (const hand of ['rh', 'lh', 'both']) {
+      hymn.phrases.forEach((phrase, pi) => phrase.steps.forEach((step, si) => {
+        const notes = requiredNotes(step, hand);
+        const targets = [...new Set(notes)];
+        for (const next of targets) {
+          const window = keyboardWindow({ available, targets, next });
+          visit({ window, available, targets, next, label: viewport + ' px, ' + hymn.id + ', ' + hand + ', phrase ' + (pi + 1) + ', step ' + (si + 1) });
+        }
+      }));
+    }
+    for (const lesson of STAGE0_LESSONS) for (const part of lesson.check?.parts || []) for (const note of part.sequence || []) {
+      const midi = noteToMidi(note);
+      visit({ window: keyboardWindow({ available, targets: [midi], next: midi }), available, targets: [midi], next: midi, label: viewport + ' px, ' + lesson.id });
+    }
+  }
+}
+
+test('every hymn and Foundations step shows the next target fully in every hand mode at 360, 399 and 400 px', () => {
+  const by = new Map(keyLayout().keys.map((k) => [k.midi, k]));
+  let checked = 0;
+  keyboardCases(({ window: w, available, targets, next, label }) => {
+    const left = w.start * 30;
+    const right = (w.start + w.count) * 30;
+    const inside = (k) => k.x >= left && k.x + k.w <= right;
+    const keys = targets.map((m) => by.get(m));
+    assert.ok(inside(by.get(next)), label + ': next target is not fully visible');
+    assert.ok(available / w.count >= 36, label + ': keys are too narrow');
+    assert.ok(w.count >= 9 && w.count <= 10, label + ': unexpected number of keys');
+    if (keys.length > 1) {
+      const span = Math.max(...keys.map((k) => k.x + k.w)) - Math.min(...keys.map((k) => k.x));
+      // White targets that fit must both be shown.
+      if (keys.every((k) => !k.black) && span <= w.count * 30) {
+        assert.ok(keys.every(inside), label + ': fitting targets should both be visible');
+        const mid = (Math.min(...keys.map((k) => k.x)) + Math.max(...keys.map((k) => k.x + k.w))) / 2;
+        const off = Math.abs(mid - (left + right) / 2);
+        assert.ok(off <= 15 || (w.start === 0 && mid < (left + right) / 2) || (w.start === w.total - w.count && mid > (left + right) / 2), label + ': targets are not centred');
+      }
+    }
+    checked++;
+  });
+  assert.ok(checked > 1000);
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  assert.match(app, /keyboardWindow\(\{ available: wrap\.clientWidth/);
+  assert.doesNotMatch(app + css, /kb-span/);
+});
+
+test('phone keyboard windows contain only whole keys, with no white or black key clipped at either edge', async () => {
+  const { renderKeyboard } = await import('../js/lib/keyboard.js');
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const dom = app.slice(app.indexOf('function hideEdgeKeys'), app.indexOf('function mountSvg'));
+  const layout = keyLayout();
+
+  function render(targets, viewport, next = targets[0] ?? null) {
+    const width = viewport - 24;
+    let scroll = 0;
+    const kb = { style: {}, getBoundingClientRect: () => ({ width: width * parseFloat(kb.style.width || '100') / 100 }) };
+    const scale = () => kb.getBoundingClientRect().width / layout.width;
+    const nodes = layout.keys.map((k) => {
+      const target = targets.includes(k.midi);
+      const classes = ['key', k.black ? 'black' : 'white', ...(target ? ['target-rh'] : [])];
+      return {
+        style: {}, dataset: { midi: String(k.midi) },
+        classList: { contains: (c) => classes.includes(c) },
+        getBoundingClientRect() {
+          const left = (k.x + 0.5) * scale() - scroll;
+          return { left, right: left + (k.w - 1) * scale() };
+        },
+      };
+    });
+    const wrap = {
+      clientWidth: width, dataset: {},
+      get scrollLeft() { return scroll; },
+      set scrollLeft(v) { scroll = v; },
+      getBoundingClientRect: () => ({ left: 0, right: width, width }),
+      addEventListener() {},
+      querySelector: (sel) => sel === '.keyboard' ? kb : null,
+      querySelectorAll: (sel) => nodes.filter((n) => sel.split(',').some((part) => part.trim().slice(1).split('.').every((c) => n.classList.contains(c)))),
+    };
+    assert.match(renderKeyboard({ targets: new Map(targets.map((m) => [m, { hand: 'rh', finger: 1 }])) }), /class="keyboard"/);
+    const center = new Function('window', 'keyboardWindow', dom + '; return centerKeyboard;')({ matchMedia: () => ({ matches: true }) }, keyboardWindow);
+    center(wrap, 'both', false, next);
+    for (const n of nodes) {
+      const b = n.getBoundingClientRect();
+      if (n.style.visibility === 'hidden') continue;
+      const clipped = (b.left < -0.6 && b.right > 0.6) || (b.right > width + 0.6 && b.left < width - 0.6);
+      assert.equal(clipped, false, viewport + ' px: key ' + n.dataset.midi + ' is clipped');
+    }
+    return nodes.filter((n) => {
+      const b = n.getBoundingClientRect();
+      return n.style.visibility !== 'hidden' && b.left >= -0.6 && b.right <= width + 0.6;
+    }).map((n) => Number(n.dataset.midi));
+  }
+
+  for (const viewport of [360, 399, 400]) {
+    render([], viewport);
+    for (const k of layout.keys) {
+      assert.ok(render([k.midi], viewport).includes(k.midi));
+    }
+    const wide = render([48, 77], viewport, 77);
+    assert.ok(wide.includes(77));
+    assert.ok(render([48, 77], viewport, 48).includes(48));
+  }
+});
+
+test('phone sheet music wraps every phrase into systems without losing notes', () => {
+  const pieces = [...HYMNS, ...PATH.filter((step) => step.kind !== 'lesson').map(variantFor)];
+  for (const available of [326, 365, 366]) {
+    for (const hymn of pieces) for (const phrase of hymn.phrases) {
+      const r = renderStaffSystems({ hymn, phrase, current: 2, hand: 'both' }, available);
+      assert.equal(r.systems[0][0], 0);
+      assert.equal(r.systems.at(-1)[1], phrase.steps.length);
+      r.systems.forEach(([a, b], i) => {
+        assert.ok(b > a);
+        if (i) assert.equal(a, r.systems[i - 1][1]);
+      });
+      const indices = [...r.svg.matchAll(/data-step="(\d+)"/g)].map((m) => Number(m[1]));
+      assert.deepEqual(indices, phrase.steps.map((_, i) => i));
+      assert.equal((r.svg.match(/class="step active"/g) || []).length, phrase.steps.length > 2 ? 1 : 0);
+    }
+  }
 });

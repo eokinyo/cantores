@@ -32,6 +32,30 @@ export function renderKeyboard({ targets = new Map(), pressed = new Map(), showN
     + keys.filter((k) => !k.black).map(draw).join('') + keys.filter((k) => k.black).map(draw).join('') + '</svg>';
 }
 
+/** Choose a whole-key window for a narrow keyboard. */
+export function keyboardWindow({ available, targets = [], next = null }) {
+  const { keys } = keyLayout();
+  const total = keys.filter((k) => !k.black).length;
+  const count = Math.min(total, Math.max(1, Math.min(10, Math.floor(available / 36))));
+  const by = new Map(keys.map((k) => [k.midi, k]));
+  const ts = [...targets].map((m) => by.get(m)).filter(Boolean);
+  if (!ts.length) return { start: 0, count, total };
+  const focus = ts.includes(by.get(next)) ? by.get(next) : ts[0];
+  const inside = (k, start) => k.x >= start * WW && k.x + k.w <= (start + count) * WW;
+  const starts = Array.from({ length: total - count + 1 }, (_, i) => i);
+  const fitsBoth = starts.some((s) => ts.every((k) => inside(k, s)));
+  const mid = fitsBoth
+    ? (Math.min(...ts.map((k) => k.x)) + Math.max(...ts.map((k) => k.x + k.w))) / 2
+    : focus.x + focus.w / 2;
+  let best = null;
+  for (const s of starts) {
+    if (fitsBoth ? !ts.every((k) => inside(k, s)) : !inside(focus, s)) continue;
+    const distance = Math.abs(s * WW + count * WW / 2 - mid);
+    if (!best || distance < best.distance) best = { start: s, count, total, distance };
+  }
+  return { start: best.start, count, total };
+}
+
 /** Wire touch and mouse play onto a container holding the keyboard SVG. */
 export function attachKeyboard(el, { onDown, onUp }) {
   const active = new Map();

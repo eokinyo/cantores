@@ -50,20 +50,20 @@ function stem(x, y, up, beats, cls) {
 /**
  * opts: { hymn, phrase, current, hand, showNames, showFingers, loop }
  */
-export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames = true, showFingers = true, loop = false }) {
+export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames = true, showFingers = true, loop = false }, { continuation = false } = {}) {
   const steps = phrase.steps;
   const { xs, width } = layoutX(steps);
   const hasLyrics = steps.some((s) => s.lyric);
   const rhNameY = hasLyrics ? 106 : 118;
   const out = [];
-  out.push('<svg class="staff" viewBox="0 0 ' + width + ' ' + STAFF_HEIGHT + '" data-min-width="' + Math.round(width * 0.72) + '" role="img" aria-label="' + esc(hymn.title + ', ' + phrase.latin) + '" xmlns="http://www.w3.org/2000/svg">');
+  out.push('<svg class="staff' + (hasLyrics ? ' has-lyrics' : '') + '" viewBox="0 0 ' + width + ' ' + STAFF_HEIGHT + '" data-min-width="' + Math.round(width * 0.72) + '" role="img" aria-label="' + esc(hymn.title + ', ' + phrase.latin) + '" xmlns="http://www.w3.org/2000/svg">');
   for (const by of [40, 130]) for (let i = 0; i < 5; i++) out.push('<line class="line" x1="8" x2="' + (width - 4) + '" y1="' + (by + i * 10) + '" y2="' + (by + i * 10) + '"/>');
   out.push('<line class="bar" x1="8" x2="8" y1="40" y2="170"/><line class="bar" x1="' + (width - 4) + '" x2="' + (width - 4) + '" y1="40" y2="170"/>');
   out.push('<path class="clef" d="' + TREBLE_CLEF + '"/><path class="clef" d="' + BASS_CLEF + '"/><circle class="clef-dot" cx="15" cy="140" r="3.4"/><circle class="clef-dot" cx="39" cy="135" r="2"/><circle class="clef-dot" cx="39" cy="145" r="2"/>');
   if (hymn.keySignature === -1) {
     out.push('<text class="acc" x="46" y="' + (noteY('B4', 'treble') + 5) + '">\u266d</text><text class="acc" x="46" y="' + (noteY('B2', 'bass') + 5) + '">\u266d</text>');
   }
-  if (hymn.meter && hymn.meter !== 'free') {
+  if (!continuation && hymn.meter && hymn.meter !== 'free') {
     const [a, b] = hymn.meter.split('/');
     for (const top of [40, 130]) out.push('<text class="time" x="62" y="' + (top + 19) + '">' + a + '</text><text class="time" x="62" y="' + (top + 39) + '">' + b + '</text>');
   }
@@ -103,4 +103,53 @@ export function renderStaff({ hymn, phrase, current = 0, hand = 'rh', showNames 
   });
   out.push('</svg>');
   return { svg: out.join(''), xs, width };
+}
+
+/** Split a phrase into complete systems that fit a narrow screen. */
+export function renderStaffSystems(opts, available) {
+  const steps = opts.phrase.steps;
+  const limit = Math.max(280, available / 0.85);
+  let count = 0;
+  for (let start = 0; start < steps.length;) {
+    let end = start + 1;
+    while (end < steps.length && layoutX(steps.slice(start, end + 1)).width <= limit) end++;
+    count++;
+    start = end;
+  }
+  // Find balanced systems, preferring breaks at bar lines.
+  const n = steps.length;
+  const dp = Array.from({ length: count + 1 }, () => Array(n + 1).fill(Infinity));
+  const prev = Array.from({ length: count + 1 }, () => Array(n + 1).fill(0));
+  dp[0][0] = 0;
+  for (let k = 1; k <= count; k++) {
+    for (let b = 1; b <= n; b++) {
+      for (let a = b - 1; a >= 0; a--) {
+        const width = layoutX(steps.slice(a, b)).width;
+        if (width > limit && b - a > 1) break;
+        const penalty = b < n && !steps[b - 1].barAfter ? 4000 : 0;
+        const cost = dp[k - 1][a] + (limit - width) ** 2 + penalty;
+        if (cost < dp[k][b]) { dp[k][b] = cost; prev[k][b] = a; }
+      }
+    }
+  }
+  const systems = [];
+  for (let k = count, b = n; k > 0; k--) {
+    const a = prev[k][b];
+    systems.unshift([a, b]);
+    b = a;
+  }
+  const current = opts.current ?? 0;
+  const common = Math.max(...systems.map(([a, b]) => layoutX(steps.slice(a, b)).width));
+  const svg = systems.map(([a, b], index) => {
+    const r = renderStaff({ ...opts, phrase: { ...opts.phrase, steps: steps.slice(a, b) }, current: current < a ? -1 : current - a }, { continuation: index > 0 });
+    const full = common;
+    let system = r.svg.replace(/data-step="(\d+)"/g, (_, i) => 'data-step="' + (Number(i) + a) + '"')
+      .replace('viewBox="0 0 ' + r.width + ' ', 'data-system="' + index + '" viewBox="0 0 ' + full + ' ');
+    if (full > r.width) {
+      system = system.replaceAll('<line class="line" x1="8" x2="' + (r.width - 4) + '"', '<line class="line" x1="8" x2="' + (full - 4) + '"')
+        .replace('<line class="bar" x1="' + (r.width - 4) + '" x2="' + (r.width - 4) + '"', '<line class="bar" x1="' + (full - 4) + '" x2="' + (full - 4) + '"');
+    }
+    return system;
+  });
+  return { svg: svg.join(''), systems };
 }

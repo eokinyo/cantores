@@ -8,7 +8,7 @@ const WHITE = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 export const STAGE0_LESSONS = [
   {
     id: 'f01_bench', title: 'Bench height and distance', minutes: 5, diagram: 'bench',
-    idea: 'Sit centred on the keyboard, on the front half of the bench, with your forearms roughly level with the keys and your feet flat.',
+    idea: 'Sit centred on the front half of the bench, forearms level with the keys and feet flat. Sit so your elbows are slightly in front of your body, a little back from the keys.',
     check: { type: 'self', items: ['My forearms are roughly level with the keys, and my feet are flat.', 'I sit centred, and my elbows are slightly in front of my body.'] },
   },
   {
