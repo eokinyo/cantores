@@ -86,8 +86,8 @@ const RAW_PIECES = [
     sourceNote: 'French folk song of the 18th century',
     publicDomain: true, adaptation: 'excerpt',
     phrases: [
-      { label: 'Opening', melody: 'C4(q,1) C4(q,1) C4(q,1) D4(q,2) | E4(h,3) D4(h,2) | C4(q,1) E4(q,3) D4(q,2) D4(q,2) | C4(w,1)', bass: 'C3(5)' },
-      { label: 'Opening again', melody: 'C4(q,1) C4(q,1) C4(q,1) D4(q,2) | E4(h,3) D4(h,2) | C4(q,1) E4(q,3) D4(q,2) D4(q,2) | C4(w,1)', bass: 'C3(5)' },
+      { label: 'Phrase 1', melody: 'C4(q,1) C4(q,1) C4(q,1) D4(q,2) | E4(h,3) D4(h,2) | C4(q,1) E4(q,3) D4(q,2) D4(q,2) | C4(w,1)', bass: 'C3(5)' },
+      { label: 'Phrase 2', melody: 'C4(q,1) C4(q,1) C4(q,1) D4(q,2) | E4(h,3) D4(h,2) | C4(q,1) E4(q,3) D4(q,2) D4(q,2) | C4(w,1)', bass: 'C3(5)' },
     ],
   },
   {
@@ -127,8 +127,9 @@ const RAW_PIECES = [
     sourceNote: 'New Britain tune, published 1829',
     publicDomain: true, adaptation: 'simplified',
     phrases: [
-      { label: 'Phrase 1', melody: 'C4(q,1) | E4(h,3) G4(q,5) | E4(q,3) G4(h,5) | G4(q,5) E4(q,3) C4(q,1) | D4(h,2)', bass: 'C3(5)' },
-      { label: 'Phrase 2', melody: 'C4(q,1) | E4(h,3) G4(q,5) | E4(q,3) G4(h,5) | G4(q,5) E4(h,3) | C4(h,1)', bass: 'C3(5)' },
+      // Full verse of New Britain, low G and A raised into C4 to G4, with A as a finger 5 stretch.
+      { label: 'Phrase 1', melody: 'G4(q,5) | C4(h,1) E4(q,3) | C4(q,1) E4(h,3) | G4(h,5) E4(q,3) | D4(q,2) C4(q,1) A4(q,5) | G4(dh,5)', bass: 'C3(5)', stretches: [{ step: 9, note: 'A4' }] },
+      { label: 'Phrase 2', melody: 'G4(q,5) | C4(h,1) E4(q,3) | C4(q,1) E4(h,3) | G4(h,5) A4(q,5) | G4(dh,5)', bass: 'G3(1)', stretches: [{ step: 6, note: 'A4' }] },
     ],
   },
 ];
@@ -141,9 +142,9 @@ const BRIDGE = {
   publicDomain: true, adaptation: 'simplified',
   phrases: [
     { label: 'Phrase 1', melody: 'G4(h,4) A4(h,5) | G4.(dq,4) F4(e,3) E4(q,2) F4(q,3) | G4(h,4) A4(h,5) | G4.(dq,4) F4(e,3) E4(q,2) F4(q,3)', shifts: [{ step: 1, position: 'D4' }, { step: 2, position: 'C4' }, { step: 7, position: 'D4' }, { step: 8, position: 'C4' }] },
-    { label: 'Phrase 2', melody: 'G4(h,3) G4(h,3) | A4(h,5) G4(q,4) A4(q,5) | G4(h,4) F4(h,3) | E4(w,2)', shifts: [{ step: 2, position: 'D4' }, { step: 6, position: 'C4' }] },
+    { label: 'Phrase 2', melody: 'G4(h,3) G4(h,3) | A4(h,5) A4(q,5) A4(q,5) | A4(h,5) A4(h,5) | G4(w,4)', shifts: [{ step: 2, position: 'D4' }, { step: 7, position: 'C4' }] },
     { label: 'Phrase 3', melody: 'D4.(dq,2) E4(e,3) D4(q,2) E4(q,3) | F4(h,4) F4(h,4) | E4.(dq,3) F4(e,4) E4(q,3) F4(q,4) | G4(h,5) G4(h,5)' },
-    { label: 'Phrase 4', melody: 'A4(q,5) G4(q,4) F4(q,3) E4(q,2) | G4(q,4) F4(q,3) E4(q,2) D4(q,1) | F4(h,4) D4(h,2) | C4(w,1)', shifts: [{ step: 0, position: 'D4' }, { step: 4, position: 'C4' }] },
+    { label: 'Phrase 4', melody: 'A4(q,5) G4(q,4) A4(q,5) G4(q,4) | A4(q,5) G4(q,4) F4(q,3) E4(q,2) | F4(h,3) D4(h,1) | C4(w,1)', shifts: [{ step: 0, position: 'D4' }, { step: 5, position: 'C4' }] },
   ],
 };
 
@@ -249,7 +250,7 @@ const HANDS = [
 ];
 
 export const PATH = [
-  ...STAGE0_LESSONS.map((l) => ({ id: l.id, kind: 'lesson', section: 'Stage 0', title: l.title, lesson: l })),
+  ...STAGE0_LESSONS.map((l) => ({ id: l.id, kind: 'lesson', section: 'First steps', title: l.title, lesson: l })),
   ...PIECES.flatMap((p) => HANDS.map((h) => ({
     id: p.id + '_' + h.kind,
     kind: 'piece',

@@ -256,3 +256,135 @@ test('foundations progress persists, exports, imports old backups and resets', (
   restored.reset();
   assert.deepEqual(restored.foundations(), { steps: {}, finished: false });
 });
+
+import { readFileSync } from 'node:fs';
+import {
+  createRunProgress, noteRunEvent, noteRunAdvance, runIsComplete, phraseStartsOf,
+  stretchHintText, shiftPromptText,
+} from '../js/lib/foundations.js';
+import { getHymn } from '../js/data/hymns.js';
+
+test('a partial run does not complete a piece', () => {
+  const piece = PIECES.find((p) => p.id === 'hot_cross_buns').variants.rh;
+  const span = phraseStartsOf(piece);
+  const run = createRunProgress(span.total);
+  // Only the last phrase is played.
+  const last = piece.phrases.length - 1;
+  piece.phrases[last].steps.forEach((_, step) => {
+    noteRunAdvance(run, { mode: 'wait', phraseIndex: last, stepIndex: step, phraseStarts: span.starts });
+  });
+  assert.equal(runIsComplete(run), false);
+
+  const jumped = createRunProgress(span.total);
+  noteRunEvent(jumped, 'jump');
+  for (let i = 0; i < span.total; i++) noteRunAdvance(jumped, { mode: 'wait', phraseIndex: 0, stepIndex: i, phraseStarts: span.starts });
+  assert.equal(runIsComplete(jumped), false);
+
+  const listened = createRunProgress(span.total);
+  noteRunEvent(listened, 'listen');
+  assert.equal(runIsComplete(listened), false);
+
+  const full = createRunProgress(span.total);
+  piece.phrases.forEach((ph, pi) => ph.steps.forEach((_, step) => {
+    noteRunAdvance(full, { mode: 'wait', phraseIndex: pi, stepIndex: step, phraseStarts: span.starts });
+  }));
+  assert.equal(runIsComplete(full), true);
+});
+
+test('Twinkle stretch hint names the left hand thumb', () => {
+  assert.match(stretchHintText('lh'), /finger 1/);
+  assert.doesNotMatch(stretchHintText('lh'), /finger 5/);
+  assert.match(stretchHintText('rh'), /finger 5/);
+});
+
+test('bridge keeps in range notes and adapts only B4 and C5', () => {
+  const original = getHymn('o-sanctissima');
+  const map = { B4: 'A4', C5: 'A4' };
+  original.phrases.forEach((ph, i) => {
+    const got = BRIDGE_PIECE.phrases[i].steps.map((s) => s.rh.note);
+    assert.equal(got.length, ph.steps.length);
+    ph.steps.forEach((s, k) => {
+      if (s.rh.note === 'B4' || s.rh.note === 'C5') {
+        assert.ok(['G4', 'A4'].includes(got[k]), 'adapted ' + s.rh.note);
+      } else {
+        assert.equal(got[k], s.rh.note, 'kept ' + s.rh.note);
+      }
+    });
+  });
+  assert.equal(shiftPromptText('D4'), 'Put your thumb on D4, then press Ready.');
+});
+
+test('Amazing Grace keeps a falling line and a full verse', () => {
+  const ag = PIECES.find((p) => p.id === 'amazing_grace');
+  const notes = ag.variants.rh.phrases.flatMap((ph) => ph.steps.map((s) => s.rh.note));
+  assert.ok(notes.length >= 18);
+  const line = notes.slice(0, 12).join(' ');
+  assert.match(line, /E4 D4 C4 A4 G4/);
+  const last = ag.variants.rh.phrases.at(-1).steps.at(-1);
+  assert.equal(last.beats, 3);
+  assert.equal(ag.variants.rh.phrases[0].steps[0].beats, 1);
+});
+
+test('home groups starter pieces and uses First steps', () => {
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /piece-row/);
+  assert.match(app, /Starter pieces/);
+  assert.equal(PATH.find((s) => s.kind === 'lesson').section, 'First steps');
+  assert.equal(PATH.some((s) => s.section === 'Stage 0'), false);
+});
+
+test('diagrams include title and desc, and lesson screens scroll to the top', () => {
+  for (const name of DIAGRAM_NAMES) {
+    const svg = renderDiagram(name);
+    assert.match(svg, /<title>/);
+    assert.match(svg, /<desc>/);
+  }
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /scrollTo\(0, 0\)/);
+  assert.match(app, /Connect your piano or mic/);
+  assert.match(app, /Next step/);
+});
+
+function feed(samples, hopMs = 20) {
+  const onset = createOnsetDetector();
+  const stable = createStabilizer(70);
+  const events = [];
+  let held = null;
+  samples.forEach((sample, k) => {
+    const now = k * hopMs;
+    const midi = sample.midi;
+    const level = sample.level;
+    const out = stable(midi, now);
+    if (midi == null) {
+      held = null;
+      onset.reset();
+    } else if (out != null && held == null) {
+      held = out;
+      onset.mark(now, level);
+      events.push(out);
+    } else if (held != null && midi === held && onset.push(level, now)) {
+      events.push(held);
+    }
+  });
+  return events;
+}
+
+test('a beating sustained tone gives one detection, and repeated notes still give three', () => {
+  const beating = [];
+  for (let k = 0; k < 120; k++) {
+    const beat = 0.22 + 0.08 * Math.sin(k / 3);
+    beating.push({ midi: 60, level: beat });
+  }
+  assert.deepEqual(feed(beating), [60]);
+
+  const repeated = [];
+  const attack = (n) => Array.from({ length: n }, (_, i) => 0.34 * Math.min(1, (i + 1) / 2));
+  const decay = (n, from, to) => Array.from({ length: n }, (_, i) => from + (to - from) * (i / Math.max(1, n - 1)));
+  const add = (arr) => arr.forEach((level) => repeated.push({ midi: 60, level }));
+  for (let n = 0; n < 3; n++) {
+    add(attack(3));
+    add(decay(10, 0.32, 0.22));
+    add(decay(5, 0.18, 0.06));
+  }
+  assert.deepEqual(feed(repeated), [60, 60, 60]);
+});

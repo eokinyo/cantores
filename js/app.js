@@ -10,11 +10,13 @@ import { Trainer, TEMPO_LADDER, findWeakBarRange, requiredNotes } from './lib/tr
 import { createProgress, dayKey } from './lib/progress.js';
 import { getStatusPillState, createUpdateBannerController } from './lib/status.js';
 import { noteToMidi } from './lib/notes.js';
-import { PATH, getPathStep, getStage0, variantFor } from './data/foundations.js';
+import { PATH, PATH_IDS, PIECES, getPathStep, getStage0, variantFor } from './data/foundations.js';
 import { renderDiagram } from './lib/foundationsDiagrams.js';
 import {
   statusOf, isUnlocked, nextStep, trackComplete, canFinishEarly, startingScreen,
   markStep, pieceRunCompletes, createNoteCheck,
+  createRunProgress, noteRunEvent, noteRunAdvance, runIsComplete, phraseStartsOf,
+  stretchHintText, shiftPromptText,
 } from './lib/foundations.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -333,7 +335,7 @@ function buildPracticeView() {
       el(
         'div',
         { class: 'ptitle' },
-        el('span', { class: 'hymn-title' }, hymn.title),
+        el('span', { class: 'hymn-title' }, hymn.title + (hymn.adaptation ? ' · ' + hymn.adaptation : '')),
         el(
           'span',
           { class: 'sub', id: 'practice-sub' },
@@ -357,7 +359,8 @@ function buildPracticeView() {
       { class: 'row' },
       currentShiftPrompt() ? el('button', { type: 'button', class: 'btn primary', dataset: { action: 'shift-ready' } }, 'Ready') : null,
       el('button', { type: 'button', class: 'btn small', dataset: { action: 'foundations-home' } }, 'Back to Foundations'),
-      el('button', { type: 'button', class: 'btn small', dataset: { action: 'skip-step' } }, 'Skip this step')
+      el('button', { type: 'button', class: 'btn small', dataset: { action: 'skip-step' } }, 'Skip this step'),
+      pr.completedNow ? el('button', { type: 'button', class: 'btn primary', dataset: { action: 'next-step' } }, 'Next step') : null
     ) : null,
     el('div', { class: 'kb-wrap', id: 'kb' })
   );
@@ -599,7 +602,21 @@ function buildFoundationsPath() {
       'section',
       { class: 'path-section' },
       el('h2', null, sec.name),
-      el('ol', { class: 'path-list' }, sec.steps.map((step) => {
+      sec.name === 'Starter pieces'
+        ? el('ol', { class: 'path-list' }, PIECES.map((piece) => el('li', { class: 'card piece-row' },
+            el('span', { class: 'lt' }, piece.title + (piece.adaptation ? ' · ' + piece.adaptation : '')),
+            el('div', { class: 'chips' }, ['rh', 'lh', 'both'].map((hand) => {
+              const id = piece.id + '_' + hand;
+              const st = statusOf(f, id);
+              const chip = hand === 'rh' ? 'RH' : hand === 'lh' ? 'LH' : 'Both';
+              return el('button', {
+                type: 'button',
+                class: 'chip' + (st === 'done' ? ' done' : '') + (next && next.id === id ? ' current' : ''),
+                dataset: { foundation: id },
+              }, chip + (st === 'done' ? ' ✓' : st === 'skipped' ? ' · skipped' : ''));
+            }))
+          )))
+        : el('ol', { class: 'path-list' }, sec.steps.map((step) => {
         const st = statusOf(f, step.id);
         const label = stepStatusLabel(step.id);
         return el('li', null, el(
@@ -669,11 +686,17 @@ function buildFoundationLesson(id) {
     diagramHost,
     el('h2', null, 'Check yourself'),
     noteStatus,
+    check.type === 'notes' ? el('p', { class: 'hint' }, 'Connect your piano or mic in Setup, or tap the keys below.') : null,
+    check.type === 'notes' ? el('div', { class: 'row' },
+      el('button', { type: 'button', class: 'btn small', dataset: { action: 'midi' } }, 'Connect USB piano'),
+      el('button', { type: 'button', class: 'btn small', dataset: { action: 'mic' } }, state.mic ? 'Stop microphone' : 'Use microphone')
+    ) : null,
     check.type === 'notes' ? el('div', { class: 'kb-wrap', id: 'kb' }) : null,
     tickNodes,
     el('div', { class: 'row' },
       el('button', { type: 'button', class: 'btn primary', dataset: { action: 'lesson-done' }, disabled: !canDone }, 'Mark done'),
-      el('button', { type: 'button', class: 'btn', dataset: { action: 'skip-step' } }, 'Skip this step')
+      el('button', { type: 'button', class: 'btn', dataset: { action: 'skip-step' } }, 'Skip this step'),
+      lc && lc.marked ? el('button', { type: 'button', class: 'btn primary', dataset: { action: 'next-step' } }, 'Next step') : null
     )
   );
 }
@@ -701,6 +724,7 @@ function openFoundationStep(id) {
     }
     updateTabAria();
     render();
+    window.scrollTo(0, 0);
     return;
   }
   openFoundationPiece(step);
@@ -711,6 +735,7 @@ function openFoundationPiece(step) {
   stopPlayback();
   const hymn = variantFor(step);
   const trainer = new Trainer(hymn, { mode: 'wait', hand: step.hand, tempo: 0.7 });
+  const span = phraseStartsOf(hymn);
   state.tab = 'practice';
   state.foundationId = step.id;
   state.shiftAck = null;
@@ -719,6 +744,9 @@ function openFoundationPiece(step) {
     trainer,
     lesson: null,
     foundationStep: step,
+    run: createRunProgress(span.total),
+    phraseStarts: span.starts,
+    completedNow: false,
     barA: 1,
     barB: Math.min(2, trainer.totalBars),
     startedAt: Date.now(),
@@ -739,14 +767,14 @@ function currentShiftPrompt() {
   if (!hit) return null;
   const key = pr.trainer.phraseIndex + ':' + pr.trainer.step;
   if (state.shiftAck === key) return null;
-  return { key, text: 'Move your hand so the lowest finger is on ' + hit.position + ', then press Ready.' };
+  return { key, text: shiftPromptText(hit.position) };
 }
 
 function stretchHint() {
   const pr = state.practice;
   if (!pr || pr.trainer.done) return null;
   const st = pr.trainer.currentStep;
-  if (st && st.stretch) return 'Stretch finger 5 to A, then come back.';
+  if (st && st.stretch) return stretchHintText(pr.trainer.hand);
   return null;
 }
 
@@ -854,7 +882,12 @@ function handleNoteOn(midi, velocity = 90, fromTouch = false) {
   }
   const prevPhrase = t.phraseIndex;
   const hesitated = now - state.stepShownAt > 4000;
+  const beforePhrase = t.phraseIndex;
+  const beforeStep = t.step;
   const res = t.press(midi);
+  if (pr.foundationStep && pr.run && (res.result === 'correct' || res.result === 'partial')) {
+    if (res.result === 'correct') noteRunAdvance(pr.run, { mode: t.mode, phraseIndex: beforePhrase, stepIndex: beforeStep, phraseStarts: pr.phraseStarts });
+  }
   if (res.result === 'wrong') {
     progress.recordBarResult(pr.hymn.id, res.barNumber, { wrong: true });
     flash(midi, 'bad');
@@ -863,7 +896,10 @@ function handleNoteOn(midi, velocity = 90, fromTouch = false) {
     progress.recordBarResult(pr.hymn.id, res.barNumber, { wrong: false, hesitated });
     flash(midi, 'ok');
     state.stepShownAt = now;
-    if (res.event === 'finished') finishRun();
+    if (res.event === 'finished') {
+      finishRun();
+      if (pr.completedNow) { render(); return; }
+    }
     else if (res.event === 'ab-loop') pr.message = 'Looping back to bar ' + t.barLoop.startBar + '.';
     else if (res.event === 'phrase-loop') pr.message = 'Phrase complete. Again, a little more smoothly.';
     else if (t.phraseIndex !== prevPhrase) pr.message = 'Lovely. On to ' + t.phrase.label.toLowerCase() + '.';
@@ -883,8 +919,10 @@ function finishRun() {
   const acc = t.accuracy;
   if (pr.foundationStep) {
     const looped = Boolean(t.loop);
-    if (pieceRunCompletes({ mode: t.mode, hand: t.hand, intendedHand: pr.foundationStep.hand, finished: true, looped })) {
+    const full = runIsComplete(pr.run);
+    if (full && pieceRunCompletes({ mode: t.mode, hand: t.hand, intendedHand: pr.foundationStep.hand, finished: true, looped })) {
       progress.setFoundations(markStep(progress.foundations(), pr.foundationStep.id, 'done'));
+      pr.completedNow = true;
       pr.message = 'Step complete.';
     } else {
       pr.message = 'Play this step in Wait Mode with the hand shown, from start to end.';
@@ -1049,6 +1087,7 @@ document.addEventListener('click', (e) => {
   const pr = state.practice;
   if (b.dataset.mode && pr) {
     stopPlayback();
+    if (pr.foundationStep && b.dataset.mode === 'listen') noteRunEvent(pr.run, 'listen');
     pr.trainer.setMode(b.dataset.mode);
     pr.message = b.dataset.mode === 'listen'
       ? 'Press Play to hear the music at your tempo.'
@@ -1071,15 +1110,18 @@ document.addEventListener('click', (e) => {
     case 'prev':
       if (!pr) return;
       stopPlayback();
+      if (pr.foundationStep) noteRunEvent(pr.run, 'jump');
       pr.trainer.gotoPhrase(-1);
       return render();
     case 'next':
       if (!pr) return;
       stopPlayback();
+      if (pr.foundationStep) noteRunEvent(pr.run, 'jump');
       pr.trainer.gotoPhrase(1);
       return render();
     case 'toggle-ab':
       if (!pr) return;
+      if (pr.foundationStep) noteRunEvent(pr.run, 'loop');
       return applyBarLoopFromUI(!(pr.trainer.barLoop && pr.trainer.loop));
     case 'weak-bars':
       return loopWeakBars();
@@ -1090,6 +1132,7 @@ document.addEventListener('click', (e) => {
       return applyBarLoopFromUI(false);
     case 'restart':
       if (!pr) return;
+      if (pr.foundationStep) noteRunEvent(pr.run, 'restart');
       pr.trainer.restartPhrase();
       state.stepShownAt = Date.now();
       return render();
@@ -1101,6 +1144,13 @@ document.addEventListener('click', (e) => {
       if (state.playing) stopPlayback();
       else playRange();
       return render();
+    case 'next-step': {
+      const id = state.practice && state.practice.foundationStep && state.practice.foundationStep.id;
+      const idx = PATH_IDS.indexOf(id);
+      const nxt = idx >= 0 ? PATH_IDS[idx + 1] : null;
+      if (nxt) return openFoundationStep(nxt);
+      return openFoundationsHome();
+    }
     case 'foundations-home':
       return openFoundationsHome();
     case 'skip-step': {
@@ -1111,7 +1161,8 @@ document.addEventListener('click', (e) => {
     case 'lesson-done': {
       const id = state.foundationId;
       if (id) progress.setFoundations(markStep(progress.foundations(), id, 'done'));
-      return openFoundationsHome();
+      if (state.lessonCheck) state.lessonCheck.marked = true;
+      return render();
     }
     case 'ask-finish':
       state.confirmFinish = true;

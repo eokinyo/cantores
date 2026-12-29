@@ -88,3 +88,53 @@ export function sanitizeFoundations(raw, validIds = PATH_IDS) {
   out.finished = Boolean(raw.finished);
   return out;
 }
+
+/** Tracks whether a foundation piece was played from the first note to the last in Wait Mode. */
+export function createRunProgress(totalSteps) {
+  return { expected: 0, total: totalSteps, broken: false, listened: false };
+}
+
+export function noteRunEvent(run, event) {
+  if (!run) return run;
+  if (event === 'listen' || event === 'jump' || event === 'loop' || event === 'restart') {
+    run.broken = true;
+    if (event === 'listen') run.listened = true;
+  }
+  return run;
+}
+
+export function noteRunAdvance(run, { mode, phraseIndex, stepIndex, phraseStarts }) {
+  if (!run || run.broken) return run;
+  if (mode !== 'wait') { run.broken = true; return run; }
+  const absolute = phraseStarts[phraseIndex] + stepIndex;
+  if (absolute !== run.expected) {
+    run.broken = true;
+    return run;
+  }
+  run.expected += 1;
+  return run;
+}
+
+export function runIsComplete(run) {
+  return Boolean(run) && !run.broken && run.expected === run.total && run.total > 0;
+}
+
+export function phraseStartsOf(hymn) {
+  const starts = [];
+  let n = 0;
+  for (const ph of hymn.phrases) {
+    starts.push(n);
+    n += ph.steps.length;
+  }
+  return { starts, total: n };
+}
+
+export function stretchHintText(hand) {
+  if (hand === 'lh') return 'Stretch finger 1 to A, then come back.';
+  if (hand === 'both') return 'Stretch right hand finger 5 to A, then come back.';
+  return 'Stretch finger 5 to A, then come back.';
+}
+
+export function shiftPromptText(position) {
+  return 'Put your thumb on ' + position + ', then press Ready.';
+}

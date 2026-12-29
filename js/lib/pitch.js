@@ -60,47 +60,57 @@ export function createStabilizer(holdMs = 70) {
 
 
 export const ONSET_MIN_GAP_MS = 160;
-export const ONSET_DIP_RATIO = 0.62;
-export const ONSET_RISE_RATIO = 1.45;
+export const ONSET_DIP_RATIO = 0.5;
+export const ONSET_RISE_RATIO = 1.6;
 
 /**
- * Re-attack detector for repeated notes. A new onset is an amplitude rise after a dip,
- * while the pitch stays the same. Pure, clock injected.
+ * Re-attack detector for repeated notes. A new onset needs a real attack:
+ * the level must fall below half of the recent peak, then rise sharply.
+ * Slow beating and gradual decay do not count. Pure, clock injected.
  */
 export function createOnsetDetector({ minGapMs = ONSET_MIN_GAP_MS, dipRatio = ONSET_DIP_RATIO, riseRatio = ONSET_RISE_RATIO } = {}) {
   let peak = 0;
   let valley = Infinity;
   let dipped = false;
   let lastOnset = -Infinity;
+  let prev = 0;
   return {
     mark(now, level = 0) {
       peak = level;
       valley = level;
       dipped = false;
       lastOnset = now;
+      prev = level;
     },
     reset() {
       peak = 0;
       valley = Infinity;
       dipped = false;
+      prev = 0;
     },
     push(level, now) {
+      const before = prev;
+      prev = level;
       if (!(level > 0)) {
         dipped = true;
         valley = 0;
         return false;
       }
       if (!dipped) {
-        if (peak > 0 && level <= peak * dipRatio) {
+        if (peak > 0 && level < peak * dipRatio) {
           dipped = true;
           valley = level;
+        } else if (level > peak) {
+          peak = level;
         } else {
-          peak = Math.max(peak, level);
+          // Follow a slow decay so a later attack is judged against the current level.
+          peak = peak * 0.985 + level * 0.015;
         }
         return false;
       }
       valley = Math.min(valley, level);
-      if (valley > 0 && level >= valley * riseRatio && now - lastOnset >= minGapMs) {
+      const sharp = before > 0 && level >= before * 1.25;
+      if (valley > 0 && level >= valley * riseRatio && sharp && now - lastOnset >= minGapMs) {
         dipped = false;
         peak = level;
         lastOnset = now;
@@ -124,6 +134,7 @@ export async function startMic({ onNoteDetected, onLevel = () => {}, gate = 0.01
   const stable = createStabilizer(70);
   const onset = createOnsetDetector();
   let heldMidi = null;
+  let silentSince = null;
   let raf = 0, running = true;
   const tick = () => {
     if (!running) return;
@@ -138,8 +149,22 @@ export async function startMic({ onNoteDetected, onLevel = () => {}, gate = 0.01
     const now = performance.now();
     const out = stable(midi, now);
     if (midi == null) {
-      heldMidi = null;
-      onset.reset();
+      if (silentSince == null) silentSince = now;
+      // A brief dip, such as beating, is not a new note. Only a real silence rearms the detector.
+      if (now - silentSince > 180) {
+        heldMidi = null;
+        onset.reset();
+      } else if (heldMidi != null) {
+        onset.push(level, now);
+      }
+    } else if (out != null && heldMidi == null) {
+      silentSince = null;
+      heldMidi = out;
+      onset.mark(now, level);
+      onNoteDetected(out, cents);
+    } else if (heldMidi != null && midi === heldMidi) {
+      silentSince = null;
+      if (onset.push(level, now)) onNoteDetected(heldMidi, cents);
     } else if (out != null) {
       heldMidi = out;
       onset.mark(now, level);
