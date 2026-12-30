@@ -45,7 +45,7 @@ node tests/validate.mjs        # unit tests
 python3 -m http.server 8000    # then open http://localhost:8000/
 ```
 
-Pushing to `main` deploys to GitHub Pages through `.github/workflows/pages.yml`.
+Pull requests run tests through `.github/workflows/ci.yml`. Pushing to `main` runs tests and deploys to GitHub Pages through `.github/workflows/pages.yml`.
 
 ## Licence
 
